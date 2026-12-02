@@ -84,7 +84,7 @@ export const TrackRow: React.FC<TrackRowProps> = ({
         onClick={onPlay}
         className="flex items-center gap-3.5 min-w-0 flex-1 text-left py-1 focus-visible:outline-none"
       >
-        <div className="relative shrink-0">
+        <div className={`relative shrink-0 overflow-hidden ${isPivot ? 'rounded-none' : 'rounded-xl'}`}>
           <CoverArt
             src={track.coverArt}
             alt={track.album}
@@ -92,12 +92,20 @@ export const TrackRow: React.FC<TrackRowProps> = ({
             className={isPivot ? 'w-14 h-14 rounded-none' : 'w-11 h-11 rounded-xl'}
             iconSize={isPivot ? 'w-5 h-5' : 'w-4 h-4'}
           />
-          {isPivot && isActive && (
+          {isActive && (
             <div
-              className="absolute -right-2 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full bg-white dark:bg-black border-2 border-zinc-900 dark:border-white flex items-center justify-center shadow"
+              className={`absolute inset-0 bg-black/40 flex items-center justify-center ${
+                isPivot ? '' : 'sm:hidden'
+              }`}
               aria-hidden="true"
             >
-              <Play className="w-2.5 h-2.5 fill-zinc-900 dark:fill-white text-zinc-900 dark:text-white ml-0.5" />
+              <div
+                className={`w-7 h-7 rounded-full border-2 border-white bg-black/75 flex items-center justify-center shadow-md ${
+                  isPlaying ? 'opacity-100' : 'opacity-85'
+                }`}
+              >
+                <Play className="w-3 h-3 fill-white text-white ml-0.5" />
+              </div>
             </div>
           )}
         </div>

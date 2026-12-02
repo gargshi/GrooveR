@@ -960,26 +960,27 @@ export const LibraryViews: React.FC<LibraryViewsProps> = ({
     <>
       {/* SONGS VIEW */}
       {view === 'songs' && (
-        <section className="space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-            <div>
+        <section className="space-y-3">
+          {/* Summary & Primary Playback Actions */}
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
+            <div className="min-w-0">
               {!isPivot && (
                 <h1 className="font-display text-2xl sm:text-3xl font-bold text-zinc-900 dark:text-white tracking-tight">
                   My Music
                 </h1>
               )}
-              <p className={`text-xs sm:text-sm text-zinc-500 dark:text-zinc-400 font-mono-nums ${isPivot ? '' : 'mt-1'}`}>
+              <p className={`text-xs sm:text-sm text-zinc-500 dark:text-zinc-400 font-mono-nums truncate ${isPivot ? '' : 'mt-0.5'}`}>
                 {filteredSongs.length} {filteredSongs.length === 1 ? 'song' : 'songs'} ·{' '}
-                {formatDuration(filteredSongs.reduce((s, t) => s + t.duration, 0))} total
+                {formatDuration(filteredSongs.reduce((s, t) => s + t.duration, 0))}
               </p>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center gap-2 shrink-0">
               <button
                 type="button"
                 disabled={filteredSongs.length === 0}
                 onClick={() => onPlayTrackList(filteredSongs, 0)}
-                className={`min-h-[44px] px-4 disabled:opacity-40 bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-[var(--accent-contrast)] text-xs font-semibold inline-flex items-center gap-2 transition-colors whitespace-nowrap ${
+                className={`min-h-[44px] px-3.5 disabled:opacity-40 bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-[var(--accent-contrast)] text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
                   isPivot ? 'rounded-none' : 'rounded-xl'
                 }`}
               >
@@ -990,7 +991,7 @@ export const LibraryViews: React.FC<LibraryViewsProps> = ({
                 type="button"
                 disabled={filteredSongs.length === 0}
                 onClick={() => onShuffleTrackList(filteredSongs)}
-                className={`min-h-[44px] px-4 bg-zinc-200/80 dark:bg-white/[0.06] hover:bg-zinc-300/80 dark:hover:bg-white/[0.1] disabled:opacity-40 text-zinc-800 dark:text-zinc-100 text-xs font-medium inline-flex items-center gap-2 transition-colors whitespace-nowrap ${
+                className={`min-h-[44px] px-3.5 bg-zinc-200/80 dark:bg-white/[0.06] hover:bg-zinc-300/80 dark:hover:bg-white/[0.1] disabled:opacity-40 text-zinc-800 dark:text-zinc-100 text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
                   isPivot ? 'rounded-none border border-zinc-300 dark:border-white/20' : 'rounded-xl'
                 }`}
               >
@@ -1000,12 +1001,13 @@ export const LibraryViews: React.FC<LibraryViewsProps> = ({
             </div>
           </div>
 
-          {/* Filter & Sort Bar */}
-          <div className="flex flex-wrap items-center justify-between gap-3 py-1">
+          {/* Unified Filter, Display Mode & Sort Toolbar */}
+          <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-2">
+            {/* Filter Tabs */}
             <div
-              className={`flex items-center gap-1 p-1 border ${
+              className={`grid grid-cols-3 md:inline-flex items-center gap-1 p-1 border ${
                 isPivot
-                  ? 'rounded-none bg-white dark:bg-black border-zinc-200 dark:border-white/15'
+                  ? 'rounded-none bg-zinc-50 dark:bg-[#0D0F14] border-zinc-200 dark:border-white/15'
                   : 'rounded-xl bg-white dark:bg-[#111318] border-zinc-200 dark:border-white/[0.07]'
               }`}
             >
@@ -1020,13 +1022,11 @@ export const LibraryViews: React.FC<LibraryViewsProps> = ({
                   key={tab.id}
                   type="button"
                   onClick={() => setSongFilter(tab.id)}
-                  className={`min-h-[36px] px-3 text-xs font-medium transition-colors whitespace-nowrap ${
+                  className={`min-h-[38px] px-3 text-xs font-medium text-center transition-colors whitespace-nowrap ${
                     isPivot ? 'rounded-none' : 'rounded-lg'
                   } ${
                     songFilter === tab.id
-                      ? isPivot
-                        ? 'bg-[var(--accent-primary)] text-[var(--accent-contrast)]'
-                        : 'bg-zinc-900 dark:bg-white/10 text-white'
+                      ? 'bg-[var(--accent-primary)] text-[var(--accent-contrast)]'
                       : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
                   }`}
                 >
@@ -1035,11 +1035,12 @@ export const LibraryViews: React.FC<LibraryViewsProps> = ({
               ))}
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
+            {/* Layout Switcher + Paired Sort Control */}
+            <div className="flex items-center justify-between md:justify-end gap-2">
               <div
-                className={`flex items-center gap-1 p-1 border ${
+                className={`inline-flex items-center gap-1 p-1 border shrink-0 ${
                   isPivot
-                    ? 'rounded-none bg-white dark:bg-black border-zinc-200 dark:border-white/15'
+                    ? 'rounded-none bg-zinc-50 dark:bg-[#0D0F14] border-zinc-200 dark:border-white/15'
                     : 'rounded-xl bg-white dark:bg-[#111318] border-zinc-200 dark:border-white/[0.07]'
                 }`}
                 role="group"
@@ -1048,7 +1049,7 @@ export const LibraryViews: React.FC<LibraryViewsProps> = ({
                 <button
                   type="button"
                   onClick={() => onSelectSongsDisplayMode('list')}
-                  className={`min-h-[36px] px-2.5 text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+                  className={`min-h-[38px] px-2.5 text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
                     isPivot ? 'rounded-none' : 'rounded-lg'
                   } ${
                     songsDisplayMode === 'list'
@@ -1064,7 +1065,7 @@ export const LibraryViews: React.FC<LibraryViewsProps> = ({
                 <button
                   type="button"
                   onClick={() => onSelectSongsDisplayMode('deck')}
-                  className={`min-h-[36px] px-2.5 text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+                  className={`min-h-[38px] px-2.5 text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
                     isPivot ? 'rounded-none' : 'rounded-lg'
                   } ${
                     songsDisplayMode === 'deck'
@@ -1079,47 +1080,49 @@ export const LibraryViews: React.FC<LibraryViewsProps> = ({
                 </button>
               </div>
 
-              {!isPivot && (
-                <button
-                  type="button"
-                  onClick={() => onSelectView('artists')}
-                  className="lg:hidden min-h-[38px] px-3 rounded-xl bg-white dark:bg-white/[0.04] border border-zinc-200 dark:border-white/[0.07] text-xs font-medium text-zinc-700 dark:text-zinc-300 inline-flex items-center gap-1.5 whitespace-nowrap"
+              <div className="flex items-center gap-1.5 min-w-0">
+                {!isPivot && (
+                  <button
+                    type="button"
+                    onClick={() => onSelectView('artists')}
+                    className="lg:hidden min-h-[44px] px-3 rounded-xl bg-white dark:bg-[#111318] border border-zinc-200 dark:border-white/[0.07] text-xs font-medium text-zinc-700 dark:text-zinc-300 inline-flex items-center gap-1.5 whitespace-nowrap"
+                  >
+                    <Mic2 className="w-3.5 h-3.5 text-zinc-500 dark:text-zinc-400" />
+                    <span>Artists</span>
+                  </button>
+                )}
+
+                <div
+                  className={`inline-flex items-center border overflow-hidden ${
+                    isPivot
+                      ? 'rounded-none bg-zinc-50 dark:bg-[#0D0F14] border-zinc-200 dark:border-white/15'
+                      : 'rounded-xl bg-white dark:bg-[#111318] border-zinc-200 dark:border-white/[0.07]'
+                  }`}
                 >
-                  <Mic2 className="w-3.5 h-3.5 text-zinc-500 dark:text-zinc-400" />
-                  <span>Artists</span>
-                </button>
-              )}
+                  <select
+                    aria-label="Sort songs by"
+                    value={sortField}
+                    onChange={(e) => setSortField(e.target.value as SortField)}
+                    className="min-h-[44px] md:min-h-[40px] pl-3 pr-2 bg-transparent text-xs font-medium text-zinc-800 dark:text-zinc-200 focus:outline-none"
+                  >
+                    <option value="addedAt" className="bg-white dark:bg-[#111318]">Date Added</option>
+                    <option value="title" className="bg-white dark:bg-[#111318]">Title</option>
+                    <option value="artist" className="bg-white dark:bg-[#111318]">Artist</option>
+                    <option value="album" className="bg-white dark:bg-[#111318]">Album</option>
+                    <option value="duration" className="bg-white dark:bg-[#111318]">Duration</option>
+                    <option value="playCount" className="bg-white dark:bg-[#111318]">Most Played</option>
+                  </select>
 
-              <select
-                aria-label="Sort songs by"
-                value={sortField}
-                onChange={(e) => setSortField(e.target.value as SortField)}
-                className={`min-h-[38px] px-3 border text-xs text-zinc-800 dark:text-zinc-200 focus:outline-none focus:border-[var(--accent-primary)] ${
-                  isPivot
-                    ? 'rounded-none bg-white dark:bg-black border-zinc-300 dark:border-white/20'
-                    : 'rounded-xl bg-white dark:bg-[#111318] border-zinc-200 dark:border-white/[0.08]'
-                }`}
-              >
-                <option value="addedAt">Date Added</option>
-                <option value="title">Title</option>
-                <option value="artist">Artist</option>
-                <option value="album">Album</option>
-                <option value="duration">Duration</option>
-                <option value="playCount">Most Played</option>
-              </select>
-
-              <button
-                type="button"
-                onClick={() => setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'))}
-                className={`min-h-[38px] px-3 border text-xs font-mono-nums text-zinc-700 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white whitespace-nowrap ${
-                  isPivot
-                    ? 'rounded-none bg-white dark:bg-black border-zinc-300 dark:border-white/20'
-                    : 'rounded-xl bg-white dark:bg-[#111318] border-zinc-200 dark:border-white/[0.08]'
-                }`}
-                aria-label="Toggle sort direction"
-              >
-                {sortDir === 'asc' ? 'A–Z' : 'Z–A'}
-              </button>
+                  <button
+                    type="button"
+                    onClick={() => setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'))}
+                    className="min-h-[44px] md:min-h-[40px] px-3 border-l border-zinc-200 dark:border-white/15 text-xs font-mono-nums font-medium text-zinc-700 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white hover:bg-black/[0.04] dark:hover:bg-white/[0.05] whitespace-nowrap transition-colors"
+                    aria-label="Toggle sort direction"
+                  >
+                    {sortDir === 'asc' ? 'A–Z' : 'Z–A'}
+                  </button>
+                </div>
+              </div>
             </div>
           </div>
 
