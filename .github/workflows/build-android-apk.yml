@@ -62,10 +62,28 @@ jobs:
           npx cap sync android
           node -e '
             const fs = require("fs");
-            const file = "android/build.gradle";
-            let text = fs.readFileSync(file, "utf8");
-            text = text.replace(/mavenCentral\(\)/g, "maven { url \"https://maven-central.storage-download.googleapis.com/maven2/\" }\n        mavenCentral()");
-            fs.writeFileSync(file, text);
+            const mirrorSnippet = [
+              "maven { url \"https://maven-central.storage-download.googleapis.com/maven2/\" }",
+              "        maven { url \"https://repo1.maven.org/maven2/\" }",
+              "        mavenCentral()"
+            ].join("\n");
+
+            const gradleFiles = [
+              "android/build.gradle",
+              "android/settings.gradle",
+              "android/app/build.gradle",
+              "node_modules/@capacitor/android/capacitor/build.gradle",
+              "android/capacitor-cordova-android-plugins/build.gradle"
+            ];
+
+            for (const gf of gradleFiles) {
+              if (!fs.existsSync(gf)) continue;
+              let text = fs.readFileSync(gf, "utf8");
+              if (!text.includes("maven-central.storage-download.googleapis.com")) {
+                text = text.replace(/mavenCentral\(\)/g, mirrorSnippet);
+                fs.writeFileSync(gf, text);
+              }
+            }
 
             const appGradle = "android/app/build.gradle";
             let appText = fs.readFileSync(appGradle, "utf8");
