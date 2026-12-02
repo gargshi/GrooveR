@@ -38,6 +38,7 @@ const NAV_ITEMS: Array<{ id: LibraryView; label: string; icon: React.ComponentTy
   { id: 'artists', label: 'Artists', icon: Mic2 },
   { id: 'playlists', label: 'Playlists', icon: ListMusic },
   { id: 'offline', label: 'Offline Vault', icon: HardDrive },
+  { id: 'settings', label: 'Settings', icon: Settings },
 ];
 
 export const SidebarNav: React.FC<SidebarNavProps> = ({

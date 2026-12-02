@@ -245,6 +245,10 @@ export const LibraryViews: React.FC<LibraryViewsProps> = ({
     startTime: number;
     locked: 'none' | 'horizontal' | 'vertical';
   } | null>(null);
+  const pivotContainerWidthRef = useRef(pivotContainerWidth);
+  const swipeDurationMsRef = useRef(swipeDurationMs);
+  pivotContainerWidthRef.current = pivotContainerWidth;
+  swipeDurationMsRef.current = swipeDurationMs;
 
   const resetDrilldowns = useCallback(() => {
     setSelectedAlbumKey(null);
@@ -301,13 +305,18 @@ export const LibraryViews: React.FC<LibraryViewsProps> = ({
     const prevView = prevPivotViewRef.current;
     prevPivotViewRef.current = activeView;
 
+    const pane = pivotTapEnterRef.current;
+    if (pane) {
+      pane.style.transition = '';
+      pane.style.transform = '';
+      pane.style.opacity = '';
+    }
+
     if (!isPivot || prevView === activeView) return;
     if (commitJustCompletedRef.current) {
       commitJustCompletedRef.current = false;
       return;
     }
-
-    const pane = pivotTapEnterRef.current;
     if (!pane) return;
 
     const prevIdx = Math.max(0, PIVOT_TABS.findIndex((t) => t.id === prevView));
@@ -316,28 +325,26 @@ export const LibraryViews: React.FC<LibraryViewsProps> = ({
     const forwardDist = (nextIdx - prevIdx + total) % total;
     const backwardDist = (prevIdx - nextIdx + total) % total;
     const enterSign = forwardDist <= backwardDist ? 1 : -1;
-    const distance = Math.min(180, Math.max(90, pivotContainerWidth * 0.42));
+    const distance = Math.min(180, Math.max(90, pivotContainerWidthRef.current * 0.42));
+    const duration = swipeDurationMsRef.current;
 
-    pane.style.transition = 'none';
-    pane.style.transform = `translate3d(${enterSign * distance}px, 0, 0)`;
-    pane.style.opacity = '0.28';
-
-    const opacityDurationMs = Math.round(swipeDurationMs * 0.78);
-    let raf2 = 0;
-    const raf1 = window.requestAnimationFrame(() => {
-      raf2 = window.requestAnimationFrame(() => {
-        if (!pivotTapEnterRef.current) return;
-        pivotTapEnterRef.current.style.transition = `transform ${swipeDurationMs}ms cubic-bezier(0.22, 1, 0.36, 1), opacity ${opacityDurationMs}ms ease`;
-        pivotTapEnterRef.current.style.transform = 'translate3d(0, 0, 0)';
-        pivotTapEnterRef.current.style.opacity = '1';
-      });
-    });
-
-    return () => {
-      window.cancelAnimationFrame(raf1);
-      if (raf2) window.cancelAnimationFrame(raf2);
-    };
-  }, [activeView, isPivot, pivotContainerWidth, swipeDurationMs]);
+    if (typeof pane.animate === 'function') {
+      const anim = pane.animate(
+        [
+          { transform: `translate3d(${enterSign * distance}px, 0, 0)`, opacity: 0.28 },
+          { transform: 'translate3d(0, 0, 0)', opacity: 1 },
+        ],
+        {
+          duration,
+          easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+          fill: 'none',
+        }
+      );
+      return () => {
+        anim.cancel();
+      };
+    }
+  }, [activeView, isPivot]);
 
   const filteredSongs = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -665,7 +672,7 @@ export const LibraryViews: React.FC<LibraryViewsProps> = ({
       const absY = Math.abs(deltaY);
 
       if (drag.locked === 'none') {
-        if (absX < 10 && absY < 10) return;
+        if (absX < 14 && absY < 14) return;
         if (absY > absX * 1.1) {
           drag.locked = 'vertical';
           return;
@@ -805,7 +812,7 @@ export const LibraryViews: React.FC<LibraryViewsProps> = ({
   );
 
   // Empty Library Onboarding Hero
-  if (tracks.length === 0 && activeView !== 'offline') {
+  if (tracks.length === 0 && activeView !== 'offline' && activeView !== 'settings') {
     return (
       <div
         ref={pivotSectionRef}
@@ -2055,7 +2062,7 @@ export const LibraryViews: React.FC<LibraryViewsProps> = ({
                 </h1>
               )}
               <p className={`text-xs sm:text-sm text-zinc-500 dark:text-zinc-400 ${isPivot ? '' : 'mt-1'}`}>
-                Manage local device storage, appearance, theme, speed, and backups
+                Manage local device audio storage, format breakdown, and backups
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
@@ -2082,6 +2089,189 @@ export const LibraryViews: React.FC<LibraryViewsProps> = ({
                 <span>Scan Folder</span>
               </button>
             </div>
+          </div>
+
+          {/* Storage Quota Summary */}
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div
+              className={`md:col-span-2 p-5 border space-y-4 ${
+                isPivot
+                  ? 'rounded-none bg-white dark:bg-black border-zinc-200 dark:border-white/15'
+                  : 'rounded-2xl bg-white dark:bg-[#111318] border-zinc-200 dark:border-white/[0.07]'
+              }`}
+            >
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2.5">
+                  <HardDrive className="w-5 h-5 text-[var(--accent-primary)]" />
+                  <span className="text-sm font-semibold text-zinc-900 dark:text-white">Device IndexedDB Vault</span>
+                </div>
+                <span className="text-xs font-mono-nums text-zinc-500 dark:text-zinc-400">
+                  {formatBytes(storageStats.totalAudioBytes)} audio ·{' '}
+                  {formatBytes(storageStats.quotaBytes)} available
+                </span>
+              </div>
+
+              <div className={`w-full h-2.5 bg-zinc-200 dark:bg-white/[0.07] overflow-hidden ${isPivot ? 'rounded-none' : 'rounded-full'}`}>
+                <div
+                  className={`h-full bg-[var(--accent-primary)] transition-[width] duration-300 ${
+                    isPivot ? 'rounded-none' : 'rounded-full'
+                  }`}
+                  style={{
+                    width: `${Math.min(
+                      100,
+                      Math.max(
+                        storageStats.totalAudioBytes > 0 ? 2 : 0,
+                        (storageStats.usageBytes / Math.max(1, storageStats.quotaBytes)) * 100
+                      )
+                    )}%`,
+                  }}
+                />
+              </div>
+
+              <div className="grid grid-cols-3 gap-3 pt-1">
+                <div>
+                  <p className="text-xs text-zinc-500">Offline Tracks</p>
+                  <p className="text-lg font-bold font-mono-nums text-zinc-900 dark:text-white mt-0.5">
+                    {storageStats.trackCount}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-xs text-zinc-500">Vault Size</p>
+                  <p className="text-lg font-bold font-mono-nums text-zinc-900 dark:text-white mt-0.5">
+                    {formatBytes(storageStats.totalAudioBytes)}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-xs text-zinc-500">Playlists</p>
+                  <p className="text-lg font-bold font-mono-nums text-zinc-900 dark:text-white mt-0.5">
+                    {playlists.length}
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            <div
+              className={`p-5 border flex flex-col justify-between gap-4 ${
+                isPivot
+                  ? 'rounded-none bg-white dark:bg-black border-zinc-200 dark:border-white/15'
+                  : 'rounded-2xl bg-white dark:bg-[#111318] border-zinc-200 dark:border-white/[0.07]'
+              }`}
+            >
+              <div>
+                <h2 className="text-sm font-semibold text-zinc-900 dark:text-white">Library Backup</h2>
+                <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-1">
+                  Export track metadata and playlists as a local JSON manifest.
+                </p>
+              </div>
+              <div className="space-y-2">
+                <button
+                  type="button"
+                  onClick={onExportManifest}
+                  disabled={tracks.length === 0}
+                  className={`w-full min-h-[42px] px-3.5 bg-zinc-100 dark:bg-white/[0.05] hover:bg-zinc-200 dark:hover:bg-white/[0.09] disabled:opacity-40 text-xs font-medium text-zinc-800 dark:text-zinc-100 flex items-center justify-center gap-2 ${
+                    isPivot ? 'rounded-none border border-zinc-300 dark:border-white/15' : 'rounded-xl'
+                  }`}
+                >
+                  <Download className="w-4 h-4 text-[var(--accent-primary)]" />
+                  <span>Export Library JSON</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* Audio Formats Breakdown */}
+          {formatBreakdown.length > 0 && (
+            <div
+              className={`p-5 border space-y-3 ${
+                isPivot
+                  ? 'rounded-none bg-white dark:bg-black border-zinc-200 dark:border-white/15'
+                  : 'rounded-2xl bg-white dark:bg-[#111318] border-zinc-200 dark:border-white/[0.07]'
+              }`}
+            >
+              <h2 className="text-sm font-semibold text-zinc-900 dark:text-white">Stored Audio Formats</h2>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                {formatBreakdown.map(([fmt, info]) => (
+                  <div
+                    key={fmt}
+                    className={`p-3.5 bg-zinc-100 dark:bg-[#0D0F14] border border-zinc-200 dark:border-white/[0.06] ${
+                      isPivot ? 'rounded-none' : 'rounded-xl'
+                    }`}
+                  >
+                    <p className="text-xs font-mono-nums font-semibold text-[var(--accent-soft)]">{fmt}</p>
+                    <p className="text-base font-bold font-mono-nums text-zinc-900 dark:text-white mt-1">
+                      {info.count} {info.count === 1 ? 'file' : 'files'}
+                    </p>
+                    <p className="text-xs font-mono-nums text-zinc-500 mt-0.5">
+                      {formatBytes(info.bytes)}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Danger Zone: Clear Vault */}
+          {tracks.length > 0 && (
+            <div
+              className={`p-5 border flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${
+                isPivot
+                  ? 'rounded-none bg-white dark:bg-black border-zinc-200 dark:border-white/15'
+                  : 'rounded-2xl bg-white dark:bg-[#111318] border-zinc-200 dark:border-white/[0.07]'
+              }`}
+            >
+              <div>
+                <h2 className="text-sm font-semibold text-zinc-900 dark:text-white">Reset Offline Vault</h2>
+                <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
+                  Removes cached audio blobs and playlists from browser storage on this device.
+                </p>
+              </div>
+              {confirmClear ? (
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setConfirmClear(false)}
+                    className="min-h-[42px] px-4 rounded-xl bg-zinc-200 dark:bg-white/[0.06] text-xs font-medium text-zinc-800 dark:text-zinc-200"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setConfirmClear(false);
+                      void onClearLibrary();
+                    }}
+                    className="min-h-[42px] px-4 rounded-xl bg-rose-600 hover:bg-rose-500 text-xs font-semibold text-white inline-flex items-center gap-1.5"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Confirm Clear</span>
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setConfirmClear(true)}
+                  className="min-h-[42px] px-4 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-xs font-medium text-rose-600 dark:text-rose-300 whitespace-nowrap"
+                >
+                  Clear All Offline Tracks
+                </button>
+              )}
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* SETTINGS VIEW */}
+      {view === 'settings' && (
+        <section className="space-y-6">
+          <div>
+            {!isPivot && (
+              <h1 className="font-display text-2xl sm:text-3xl font-bold text-zinc-900 dark:text-white tracking-tight">
+                Settings
+              </h1>
+            )}
+            <p className={`text-xs sm:text-sm text-zinc-500 dark:text-zinc-400 ${isPivot ? '' : 'mt-1'}`}>
+              Appearance, theme, swipe speed, playback speed, typography & lockscreen
+            </p>
           </div>
 
           {/* Appearance Mode (Light / Dark) Selector */}
@@ -2295,91 +2485,59 @@ export const LibraryViews: React.FC<LibraryViewsProps> = ({
             </div>
           </div>
 
-          {/* Storage Quota Summary */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div
-              className={`md:col-span-2 p-5 border space-y-4 ${
-                isPivot
-                  ? 'rounded-none bg-white dark:bg-black border-zinc-200 dark:border-white/15'
-                  : 'rounded-2xl bg-white dark:bg-[#111318] border-zinc-200 dark:border-white/[0.07]'
-              }`}
-            >
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2.5">
-                  <HardDrive className="w-5 h-5 text-[var(--accent-primary)]" />
-                  <span className="text-sm font-semibold text-zinc-900 dark:text-white">Device IndexedDB Vault</span>
-                </div>
-                <span className="text-xs font-mono-nums text-zinc-500 dark:text-zinc-400">
-                  {formatBytes(storageStats.totalAudioBytes)} audio ·{' '}
-                  {formatBytes(storageStats.quotaBytes)} available
-                </span>
-              </div>
-
-              <div className={`w-full h-2.5 bg-zinc-200 dark:bg-white/[0.07] overflow-hidden ${isPivot ? 'rounded-none' : 'rounded-full'}`}>
-                <div
-                  className={`h-full bg-[var(--accent-primary)] transition-[width] duration-300 ${
-                    isPivot ? 'rounded-none' : 'rounded-full'
-                  }`}
-                  style={{
-                    width: `${Math.min(
-                      100,
-                      Math.max(
-                        storageStats.totalAudioBytes > 0 ? 2 : 0,
-                        (storageStats.usageBytes / Math.max(1, storageStats.quotaBytes)) * 100
-                      )
-                    )}%`,
-                  }}
-                />
-              </div>
-
-              <div className="grid grid-cols-3 gap-3 pt-1">
-                <div>
-                  <p className="text-xs text-zinc-500">Offline Tracks</p>
-                  <p className="text-lg font-bold font-mono-nums text-zinc-900 dark:text-white mt-0.5">
-                    {storageStats.trackCount}
-                  </p>
-                </div>
-                <div>
-                  <p className="text-xs text-zinc-500">Vault Size</p>
-                  <p className="text-lg font-bold font-mono-nums text-zinc-900 dark:text-white mt-0.5">
-                    {formatBytes(storageStats.totalAudioBytes)}
-                  </p>
-                </div>
-                <div>
-                  <p className="text-xs text-zinc-500">Playlists</p>
-                  <p className="text-lg font-bold font-mono-nums text-zinc-900 dark:text-white mt-0.5">
-                    {playlists.length}
-                  </p>
-                </div>
+          {/* Songs Screen Display Selector */}
+          <div
+            className={`p-5 border space-y-3 ${
+              isPivot
+                ? 'rounded-none bg-white dark:bg-black border-zinc-200 dark:border-white/15'
+                : 'rounded-2xl bg-white dark:bg-[#111318] border-zinc-200 dark:border-white/[0.07]'
+            }`}
+          >
+            <div className="flex items-center gap-2.5">
+              <Layers className="w-4 h-4 text-[var(--accent-primary)]" />
+              <div>
+                <h2 className="text-sm font-semibold text-zinc-900 dark:text-white">Songs Screen Display</h2>
+                <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                  Choose compact rows or a swipeable deck of cards
+                </p>
               </div>
             </div>
 
-            <div
-              className={`p-5 border flex flex-col justify-between gap-4 ${
-                isPivot
-                  ? 'rounded-none bg-white dark:bg-black border-zinc-200 dark:border-white/15'
-                  : 'rounded-2xl bg-white dark:bg-[#111318] border-zinc-200 dark:border-white/[0.07]'
-              }`}
-            >
-              <div>
-                <h2 className="text-sm font-semibold text-zinc-900 dark:text-white">Library Backup</h2>
-                <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-1">
-                  Export track metadata and playlists as a local JSON manifest.
-                </p>
-              </div>
-              <div className="space-y-2">
-                <button
-                  type="button"
-                  onClick={onExportManifest}
-                  disabled={tracks.length === 0}
-                  className={`w-full min-h-[42px] px-3.5 bg-zinc-100 dark:bg-white/[0.05] hover:bg-zinc-200 dark:hover:bg-white/[0.09] disabled:opacity-40 text-xs font-medium text-zinc-800 dark:text-zinc-100 flex items-center justify-center gap-2 ${
-                    isPivot ? 'rounded-none border border-zinc-300 dark:border-white/15' : 'rounded-xl'
-                  }`}
-                >
-                  <Download className="w-4 h-4 text-[var(--accent-primary)]" />
-                  <span>Export Library JSON</span>
-                </button>
-              </div>
+            <div className="grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() => onSelectSongsDisplayMode('list')}
+                className={`min-h-[54px] px-3.5 py-2.5 text-left border transition-colors flex items-center gap-3 ${
+                  isPivot ? 'rounded-none' : 'rounded-xl'
+                } ${
+                  songsDisplayMode === 'list'
+                    ? 'bg-[var(--accent-tint)] border-[var(--accent-border)] text-zinc-900 dark:text-white'
+                    : 'bg-zinc-100 dark:bg-[#0D0F14] border-zinc-200 dark:border-white/[0.08] text-zinc-700 dark:text-zinc-300 hover:border-zinc-300 dark:hover:border-white/20'
+                }`}
+              >
+                <List className="w-4 h-4 text-[var(--accent-primary)] shrink-0" />
+                <div className="min-w-0">
+                  <p className="text-sm font-semibold">Song List</p>
+                  <p className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-0.5 truncate">Compact rows</p>
+                </div>
+              </button>
+              <button
+                type="button"
+                onClick={() => onSelectSongsDisplayMode('deck')}
+                className={`min-h-[54px] px-3.5 py-2.5 text-left border transition-colors flex items-center gap-3 ${
+                  isPivot ? 'rounded-none' : 'rounded-xl'
+                } ${
+                  songsDisplayMode === 'deck'
+                    ? 'bg-[var(--accent-tint)] border-[var(--accent-border)] text-zinc-900 dark:text-white'
+                    : 'bg-zinc-100 dark:bg-[#0D0F14] border-zinc-200 dark:border-white/[0.08] text-zinc-700 dark:text-zinc-300 hover:border-zinc-300 dark:hover:border-white/20'
+                }`}
+              >
+                <Layers className="w-4 h-4 text-[var(--accent-primary)] shrink-0" />
+                <div className="min-w-0">
+                  <p className="text-sm font-semibold">Deck of Cards</p>
+                  <p className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-0.5 truncate">Swipeable stack</p>
+                </div>
+              </button>
             </div>
           </div>
 
@@ -2592,84 +2750,34 @@ export const LibraryViews: React.FC<LibraryViewsProps> = ({
             );
           })()}
 
-          {/* Audio Formats Breakdown */}
-          {formatBreakdown.length > 0 && (
-            <div
-              className={`p-5 border space-y-3 ${
-                isPivot
-                  ? 'rounded-none bg-white dark:bg-black border-zinc-200 dark:border-white/15'
-                  : 'rounded-2xl bg-white dark:bg-[#111318] border-zinc-200 dark:border-white/[0.07]'
-              }`}
-            >
-              <h2 className="text-sm font-semibold text-zinc-900 dark:text-white">Stored Audio Formats</h2>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                {formatBreakdown.map(([fmt, info]) => (
-                  <div
-                    key={fmt}
-                    className={`p-3.5 bg-zinc-100 dark:bg-[#0D0F14] border border-zinc-200 dark:border-white/[0.06] ${
-                      isPivot ? 'rounded-none' : 'rounded-xl'
-                    }`}
-                  >
-                    <p className="text-xs font-mono-nums font-semibold text-[var(--accent-soft)]">{fmt}</p>
-                    <p className="text-base font-bold font-mono-nums text-zinc-900 dark:text-white mt-1">
-                      {info.count} {info.count === 1 ? 'file' : 'files'}
-                    </p>
-                    <p className="text-xs font-mono-nums text-zinc-500 mt-0.5">
-                      {formatBytes(info.bytes)}
-                    </p>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {/* Danger Zone: Clear Vault */}
-          {tracks.length > 0 && (
-            <div
-              className={`p-5 border flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${
-                isPivot
-                  ? 'rounded-none bg-white dark:bg-black border-zinc-200 dark:border-white/15'
-                  : 'rounded-2xl bg-white dark:bg-[#111318] border-zinc-200 dark:border-white/[0.07]'
-              }`}
-            >
-              <div>
-                <h2 className="text-sm font-semibold text-zinc-900 dark:text-white">Reset Offline Vault</h2>
+          {/* Equalizer DSP Shortcut */}
+          <div
+            className={`p-5 border flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${
+              isPivot
+                ? 'rounded-none bg-white dark:bg-black border-zinc-200 dark:border-white/15'
+                : 'rounded-2xl bg-white dark:bg-[#111318] border-zinc-200 dark:border-white/[0.07]'
+            }`}
+          >
+            <div className="flex items-start gap-3 min-w-0">
+              <SlidersHorizontal className="w-5 h-5 text-[var(--accent-primary)] mt-0.5 shrink-0" />
+              <div className="min-w-0">
+                <h2 className="text-sm font-semibold text-zinc-900 dark:text-white">5-Band Equalizer</h2>
                 <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
-                  Removes cached audio blobs and playlists from browser storage on this device.
+                  Configure audio DSP presets, preamp, and custom frequency bands
                 </p>
               </div>
-              {confirmClear ? (
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setConfirmClear(false)}
-                    className="min-h-[42px] px-4 rounded-xl bg-zinc-200 dark:bg-white/[0.06] text-xs font-medium text-zinc-800 dark:text-zinc-200"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setConfirmClear(false);
-                      void onClearLibrary();
-                    }}
-                    className="min-h-[42px] px-4 rounded-xl bg-rose-600 hover:bg-rose-500 text-xs font-semibold text-white inline-flex items-center gap-1.5"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                    <span>Confirm Clear</span>
-                  </button>
-                </div>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => setConfirmClear(true)}
-                  className="min-h-[42px] px-4 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-xs font-medium text-rose-600 dark:text-rose-300 whitespace-nowrap"
-                >
-                  Clear All Offline Tracks
-                </button>
-              )}
             </div>
-          )}
+            <button
+              type="button"
+              onClick={onOpenEq}
+              className={`min-h-[44px] px-4 bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-[var(--accent-contrast)] text-xs font-semibold inline-flex items-center justify-center gap-2 whitespace-nowrap transition-colors ${
+                isPivot ? 'rounded-none' : 'rounded-xl'
+              }`}
+            >
+              <SlidersHorizontal className="w-4 h-4" />
+              <span>Open Equalizer</span>
+            </button>
+          </div>
         </section>
       )}
     </>
@@ -2776,7 +2884,7 @@ export const LibraryViews: React.FC<LibraryViewsProps> = ({
           </div>
 
           {/* Mobile Search Bar */}
-          {activeView !== 'offline' && (
+          {activeView !== 'offline' && activeView !== 'settings' && (
             <div className="relative lg:hidden">
               <Search className="w-4 h-4 text-zinc-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input

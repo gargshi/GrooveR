@@ -10,6 +10,7 @@ export const PIVOT_TABS: Array<{ id: LibraryView; label: string }> = [
   { id: 'playlists', label: 'playlists' },
   { id: 'artists', label: 'artists' },
   { id: 'offline', label: 'vault' },
+  { id: 'settings', label: 'settings' },
 ];
 
 interface PivotHeaderProps {
@@ -172,7 +173,7 @@ export const PivotHeader: React.FC<PivotHeaderProps> = ({
           MUSIC
         </span>
 
-        <div className="flex items-center gap-1">
+        <div className="flex items-center gap-1" data-no-pivot-swipe="true">
           <div className="hidden sm:flex items-center mr-1">
             <OfflineIndicator />
           </div>

@@ -1,4 +1,4 @@
-export type LibraryView = 'songs' | 'albums' | 'artists' | 'playlists' | 'offline';
+export type LibraryView = 'songs' | 'albums' | 'artists' | 'playlists' | 'offline' | 'settings';
 
 export type RepeatMode = 'off' | 'all' | 'one';
 
