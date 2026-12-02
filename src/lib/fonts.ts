@@ -183,24 +183,36 @@ export const BUTTON_COLOR_PRESETS: ButtonColorPreset[] = [
   },
 ];
 
+export function resolveColorMode(mode: ColorMode): 'dark' | 'light' {
+  if (mode === 'system') {
+    if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+      return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+    }
+    return 'dark';
+  }
+  return mode === 'light' ? 'light' : 'dark';
+}
+
 export function applyColorMode(mode: ColorMode): void {
+  const resolved = resolveColorMode(mode);
   const root = document.documentElement;
-  root.classList.toggle('dark', mode === 'dark');
-  root.classList.toggle('light', mode === 'light');
-  root.style.colorScheme = mode;
+  root.classList.toggle('dark', resolved === 'dark');
+  root.classList.toggle('light', resolved === 'light');
+  root.style.colorScheme = resolved;
 }
 
 export function applyButtonColorScheme(
   scheme: ButtonColorScheme,
   colorMode: ColorMode = 'dark'
 ): void {
+  const resolvedMode = resolveColorMode(colorMode);
   const preset = BUTTON_COLOR_PRESETS.find((p) => p.id === scheme) ?? BUTTON_COLOR_PRESETS[0];
   const rootStyle = document.documentElement.style;
   rootStyle.setProperty('--accent-primary', preset.primary);
   rootStyle.setProperty('--accent-hover', preset.hover);
-  rootStyle.setProperty('--accent-soft', colorMode === 'light' ? preset.softLight : preset.soft);
+  rootStyle.setProperty('--accent-soft', resolvedMode === 'light' ? preset.softLight : preset.soft);
   rootStyle.setProperty('--accent-contrast', preset.contrast);
-  rootStyle.setProperty('--accent-tint', colorMode === 'light' ? preset.tintLight : preset.tint);
+  rootStyle.setProperty('--accent-tint', resolvedMode === 'light' ? preset.tintLight : preset.tint);
   rootStyle.setProperty('--accent-border', preset.border);
   rootStyle.setProperty('--accent-glow', preset.glow);
   rootStyle.setProperty('--accent-dim', preset.dim);

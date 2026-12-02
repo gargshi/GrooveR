@@ -1,11 +1,11 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  Check,
+  ChevronDown,
   Gauge,
   Layers,
   LayoutGrid,
-  List,
   Maximize2,
+  Monitor,
   Moon,
   MoveHorizontal,
   Palette,
@@ -237,194 +237,172 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </div>
         </div>
 
-        {/* Appearance Mode (Light / Dark) */}
+        {/* Appearance Mode (Light / Dark / System Radio Buttons) */}
         <div className="space-y-2.5">
           <div className="flex items-center gap-2 text-xs font-semibold text-zinc-700 dark:text-zinc-300">
             {colorMode === 'light' ? (
               <Sun className="w-4 h-4 text-[var(--accent-primary)]" />
+            ) : colorMode === 'system' ? (
+              <Monitor className="w-4 h-4 text-[var(--accent-primary)]" />
             ) : (
               <Moon className="w-4 h-4 text-[var(--accent-primary)]" />
             )}
             <span>Appearance Mode</span>
           </div>
-          <div className="grid grid-cols-2 gap-2">
-            <button
-              type="button"
-              onClick={() => onSelectColorMode('dark')}
-              aria-pressed={colorMode === 'dark'}
-              className={`min-h-[48px] px-3.5 py-2.5 rounded-xl flex items-center gap-2.5 border transition-colors text-left ${
-                colorMode === 'dark'
-                  ? 'bg-[var(--accent-tint)] border-[var(--accent-border)] text-zinc-900 dark:text-white'
-                  : 'bg-zinc-100 dark:bg-[#0D0F14] border-zinc-200 dark:border-white/[0.06] text-zinc-700 dark:text-zinc-300 hover:border-zinc-300 dark:hover:border-white/15'
-              }`}
-            >
-              <Moon className="w-4 h-4 text-[var(--accent-primary)] shrink-0" />
-              <div className="min-w-0">
-                <p className="text-xs font-semibold">Dark Mode</p>
-                <p className="text-[11px] text-zinc-500 dark:text-zinc-400 truncate">Low-glare dark canvas</p>
-              </div>
-            </button>
-            <button
-              type="button"
-              onClick={() => onSelectColorMode('light')}
-              aria-pressed={colorMode === 'light'}
-              className={`min-h-[48px] px-3.5 py-2.5 rounded-xl flex items-center gap-2.5 border transition-colors text-left ${
-                colorMode === 'light'
-                  ? 'bg-[var(--accent-tint)] border-[var(--accent-border)] text-zinc-900 dark:text-white'
-                  : 'bg-zinc-100 dark:bg-[#0D0F14] border-zinc-200 dark:border-white/[0.06] text-zinc-700 dark:text-zinc-300 hover:border-zinc-300 dark:hover:border-white/15'
-              }`}
-            >
-              <Sun className="w-4 h-4 text-[var(--accent-primary)] shrink-0" />
-              <div className="min-w-0">
-                <p className="text-xs font-semibold">Light Mode</p>
-                <p className="text-[11px] text-zinc-500 dark:text-zinc-400 truncate">Crisp daylight contrast</p>
-              </div>
-            </button>
+          <div role="radiogroup" aria-label="Appearance Mode" className="grid grid-cols-3 gap-2">
+            {(
+              [
+                { id: 'light', label: 'Light', sub: 'Daylight' },
+                { id: 'dark', label: 'Dark', sub: 'OLED dark' },
+                { id: 'system', label: 'System', sub: 'Follow OS' },
+              ] as const
+            ).map((opt) => {
+              const selected = colorMode === opt.id;
+              return (
+                <label
+                  key={opt.id}
+                  className={`min-h-[52px] px-3 py-2 rounded-xl flex items-center gap-2 border cursor-pointer transition-colors ${
+                    selected
+                      ? 'bg-[var(--accent-tint)] border-[var(--accent-border)] text-zinc-900 dark:text-white'
+                      : 'bg-zinc-100 dark:bg-[#0D0F14] border-zinc-200 dark:border-white/[0.06] text-zinc-700 dark:text-zinc-300 hover:border-zinc-300 dark:hover:border-white/15'
+                  }`}
+                >
+                  <input
+                    type="radio"
+                    name="modal-color-mode"
+                    value={opt.id}
+                    checked={selected}
+                    onChange={() => onSelectColorMode(opt.id)}
+                    className="w-4 h-4 accent-[var(--accent-primary)] shrink-0 cursor-pointer"
+                  />
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold leading-tight">{opt.label}</p>
+                    <p className="text-[10px] text-zinc-500 dark:text-zinc-400 truncate mt-0.5">{opt.sub}</p>
+                  </div>
+                </label>
+              );
+            })}
           </div>
         </div>
 
-        {/* Interface Theme Selector */}
-        <div className="space-y-2.5">
-          <div className="flex items-center gap-2 text-xs font-semibold text-zinc-700 dark:text-zinc-300">
+        {/* Interface Theme Dropdown */}
+        <div className="space-y-1.5">
+          <label
+            htmlFor="modal-ui-theme"
+            className="flex items-center gap-2 text-xs font-semibold text-zinc-700 dark:text-zinc-300"
+          >
             <LayoutGrid className="w-4 h-4 text-[var(--accent-primary)]" />
             <span>Interface Theme</span>
-          </div>
-          <div className="grid grid-cols-2 gap-2">
-            <button
-              type="button"
-              onClick={() => onSelectUiTheme('groover')}
-              className={`min-h-[52px] px-3.5 py-2.5 rounded-xl border transition-colors text-left ${
-                uiTheme === 'groover'
-                  ? 'bg-[var(--accent-tint)] border-[var(--accent-border)] text-zinc-900 dark:text-white'
-                  : 'bg-zinc-100 dark:bg-[#0D0F14] border-zinc-200 dark:border-white/[0.06] text-zinc-700 dark:text-zinc-300 hover:border-zinc-300 dark:hover:border-white/15'
-              }`}
+          </label>
+          <div className="relative">
+            <select
+              id="modal-ui-theme"
+              value={uiTheme}
+              onChange={(e) => onSelectUiTheme(e.target.value as UiTheme)}
+              className="w-full min-h-[44px] appearance-none pl-3.5 pr-10 rounded-xl bg-zinc-100 dark:bg-[#0D0F14] border border-zinc-200 dark:border-white/[0.08] text-xs font-semibold text-zinc-900 dark:text-white focus:outline-none focus:border-[var(--accent-primary)] cursor-pointer"
             >
-              <p className="text-xs font-semibold">GrooveR Modern</p>
-              <p className="text-[11px] text-zinc-500 dark:text-zinc-400 truncate mt-0.5">Rounded cards & bottom tabs</p>
-            </button>
-            <button
-              type="button"
-              onClick={() => onSelectUiTheme('pivot')}
-              className={`min-h-[52px] px-3.5 py-2.5 rounded-xl border transition-colors text-left ${
-                uiTheme === 'pivot'
-                  ? 'bg-[var(--accent-tint)] border-[var(--accent-border)] text-zinc-900 dark:text-white'
-                  : 'bg-zinc-100 dark:bg-[#0D0F14] border-zinc-200 dark:border-white/[0.06] text-zinc-700 dark:text-zinc-300 hover:border-zinc-300 dark:hover:border-white/15'
-              }`}
-            >
-              <p className="text-xs font-semibold">Metro Pivot</p>
-              <p className="text-[11px] text-zinc-500 dark:text-zinc-400 truncate mt-0.5">Swipe headers & A–Z tiles</p>
-            </button>
+              <option value="groover" className="bg-white dark:bg-[#111318]">
+                GrooveR Modern — Rounded cards & bottom tabs
+              </option>
+              <option value="pivot" className="bg-white dark:bg-[#111318]">
+                Metro Pivot — Swipe headers & A–Z tiles
+              </option>
+            </select>
+            <ChevronDown className="w-4 h-4 text-zinc-500 dark:text-zinc-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
           </div>
         </div>
 
-        {/* Metro Swipe Animation Speed */}
-        <div className="space-y-2.5">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 text-xs font-semibold text-zinc-700 dark:text-zinc-300">
+        {/* Swipe Animation Speed Dropdown */}
+        <div className="space-y-1.5">
+          <label
+            htmlFor="modal-swipe-speed"
+            className="flex items-center justify-between gap-2 text-xs font-semibold text-zinc-700 dark:text-zinc-300"
+          >
+            <span className="flex items-center gap-2">
               <MoveHorizontal className="w-4 h-4 text-[var(--accent-primary)]" />
               <span>Swipe Animation Speed</span>
-            </div>
+            </span>
             <span className="text-[11px] font-mono-nums text-[var(--accent-soft)]">
               {SWIPE_SPEED_PRESETS.find((p) => p.id === swipeSpeed)?.durationMs ?? 460} ms
             </span>
-          </div>
-          <div className="grid grid-cols-3 gap-2">
-            {SWIPE_SPEED_PRESETS.map((preset) => {
-              const selected = swipeSpeed === preset.id;
-              return (
-                <button
-                  key={preset.id}
-                  type="button"
-                  onClick={() => onSelectSwipeSpeed(preset.id)}
-                  aria-pressed={selected}
-                  className={`min-h-[48px] px-3 py-2 rounded-xl border transition-colors text-left ${
-                    selected
-                      ? 'bg-[var(--accent-tint)] border-[var(--accent-border)] text-zinc-900 dark:text-white'
-                      : 'bg-zinc-100 dark:bg-[#0D0F14] border-zinc-200 dark:border-white/[0.06] text-zinc-700 dark:text-zinc-300 hover:border-zinc-300 dark:hover:border-white/15'
-                  }`}
-                >
-                  <p className="text-xs font-semibold">{preset.label}</p>
-                  <p className="text-[10px] font-mono-nums text-zinc-500 dark:text-zinc-400 mt-0.5 truncate">
-                    {preset.durationMs} ms
-                  </p>
-                </button>
-              );
-            })}
+          </label>
+          <div className="relative">
+            <select
+              id="modal-swipe-speed"
+              value={swipeSpeed}
+              onChange={(e) => onSelectSwipeSpeed(e.target.value as SwipeSpeedOption)}
+              className="w-full min-h-[44px] appearance-none pl-3.5 pr-10 rounded-xl bg-zinc-100 dark:bg-[#0D0F14] border border-zinc-200 dark:border-white/[0.08] text-xs font-semibold text-zinc-900 dark:text-white focus:outline-none focus:border-[var(--accent-primary)] cursor-pointer"
+            >
+              {SWIPE_SPEED_PRESETS.map((preset) => (
+                <option key={preset.id} value={preset.id} className="bg-white dark:bg-[#111318]">
+                  {preset.label} — {preset.description}
+                </option>
+              ))}
+            </select>
+            <ChevronDown className="w-4 h-4 text-zinc-500 dark:text-zinc-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
           </div>
         </div>
 
-        {/* Button Color Scheme Setting */}
-        <div className="space-y-2.5">
-          <div className="flex items-center gap-2 text-xs font-semibold text-zinc-700 dark:text-zinc-300">
-            <Palette className="w-4 h-4 text-[var(--accent-primary)]" />
-            <span>Button Color Scheme</span>
-          </div>
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-            {BUTTON_COLOR_PRESETS.map((preset) => {
-              const selected = buttonColorScheme === preset.id;
-              return (
-                <button
-                  key={preset.id}
-                  type="button"
-                  onClick={() => onSelectButtonColorScheme(preset.id)}
-                  className={`min-h-[48px] px-3 py-2 rounded-xl flex items-center justify-between gap-2 border transition-colors text-left ${
-                    selected
-                      ? 'bg-[var(--accent-tint)] border-[var(--accent-border)] text-zinc-900 dark:text-white'
-                      : 'bg-zinc-100 dark:bg-[#0D0F14] border-zinc-200 dark:border-white/[0.06] text-zinc-700 dark:text-zinc-300 hover:border-zinc-300 dark:hover:border-white/15'
-                  }`}
-                >
-                  <span className="flex items-center gap-2 min-w-0">
-                    <span
-                      className="w-4 h-4 rounded-full shrink-0 border border-black/15 dark:border-white/25"
-                      style={{ backgroundColor: preset.primary }}
-                      aria-hidden="true"
-                    />
-                    <span className="text-xs font-semibold truncate">{preset.label}</span>
-                  </span>
-                  {selected && <Check className="w-3.5 h-3.5 text-[var(--accent-primary)] shrink-0" />}
-                </button>
-              );
-            })}
+        {/* Button Color Scheme Dropdown */}
+        <div className="space-y-1.5">
+          <label
+            htmlFor="modal-button-scheme"
+            className="flex items-center justify-between gap-2 text-xs font-semibold text-zinc-700 dark:text-zinc-300"
+          >
+            <span className="flex items-center gap-2">
+              <Palette className="w-4 h-4 text-[var(--accent-primary)]" />
+              <span>Button Color Scheme</span>
+            </span>
+            <span
+              className="w-4 h-4 rounded-full border border-black/15 dark:border-white/25 shrink-0"
+              style={{
+                backgroundColor:
+                  BUTTON_COLOR_PRESETS.find((p) => p.id === buttonColorScheme)?.primary ?? '#2E8BFF',
+              }}
+              aria-hidden="true"
+            />
+          </label>
+          <div className="relative">
+            <select
+              id="modal-button-scheme"
+              value={buttonColorScheme}
+              onChange={(e) => onSelectButtonColorScheme(e.target.value as ButtonColorScheme)}
+              className="w-full min-h-[44px] appearance-none pl-3.5 pr-10 rounded-xl bg-zinc-100 dark:bg-[#0D0F14] border border-zinc-200 dark:border-white/[0.08] text-xs font-semibold text-zinc-900 dark:text-white focus:outline-none focus:border-[var(--accent-primary)] cursor-pointer"
+            >
+              {BUTTON_COLOR_PRESETS.map((preset) => (
+                <option key={preset.id} value={preset.id} className="bg-white dark:bg-[#111318]">
+                  {preset.label}
+                </option>
+              ))}
+            </select>
+            <ChevronDown className="w-4 h-4 text-zinc-500 dark:text-zinc-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
           </div>
         </div>
 
-        {/* Songs Display Layout Setting */}
-        <div className="space-y-2.5">
-          <div className="flex items-center gap-2 text-xs font-semibold text-zinc-700 dark:text-zinc-300">
+        {/* Songs Screen Display Dropdown */}
+        <div className="space-y-1.5">
+          <label
+            htmlFor="modal-songs-display"
+            className="flex items-center gap-2 text-xs font-semibold text-zinc-700 dark:text-zinc-300"
+          >
             <Layers className="w-4 h-4 text-[var(--accent-primary)]" />
             <span>Songs Screen Display</span>
-          </div>
-          <div className="grid grid-cols-2 gap-2">
-            <button
-              type="button"
-              onClick={() => onSelectSongsDisplayMode('list')}
-              className={`min-h-[48px] px-3.5 py-2.5 rounded-xl flex items-center gap-2.5 border transition-colors text-left ${
-                songsDisplayMode === 'list'
-                  ? 'bg-[var(--accent-tint)] border-[var(--accent-border)] text-zinc-900 dark:text-white'
-                  : 'bg-zinc-100 dark:bg-[#0D0F14] border-zinc-200 dark:border-white/[0.06] text-zinc-700 dark:text-zinc-300 hover:border-zinc-300 dark:hover:border-white/15'
-              }`}
+          </label>
+          <div className="relative">
+            <select
+              id="modal-songs-display"
+              value={songsDisplayMode}
+              onChange={(e) => onSelectSongsDisplayMode(e.target.value as SongsDisplayMode)}
+              className="w-full min-h-[44px] appearance-none pl-3.5 pr-10 rounded-xl bg-zinc-100 dark:bg-[#0D0F14] border border-zinc-200 dark:border-white/[0.08] text-xs font-semibold text-zinc-900 dark:text-white focus:outline-none focus:border-[var(--accent-primary)] cursor-pointer"
             >
-              <List className="w-4 h-4 text-[var(--accent-primary)] shrink-0" />
-              <div className="min-w-0">
-                <p className="text-xs font-semibold">Song List</p>
-                <p className="text-[11px] text-zinc-500 dark:text-zinc-400 truncate">Compact rows</p>
-              </div>
-            </button>
-            <button
-              type="button"
-              onClick={() => onSelectSongsDisplayMode('deck')}
-              className={`min-h-[48px] px-3.5 py-2.5 rounded-xl flex items-center gap-2.5 border transition-colors text-left ${
-                songsDisplayMode === 'deck'
-                  ? 'bg-[var(--accent-tint)] border-[var(--accent-border)] text-zinc-900 dark:text-white'
-                  : 'bg-zinc-100 dark:bg-[#0D0F14] border-zinc-200 dark:border-white/[0.06] text-zinc-700 dark:text-zinc-300 hover:border-zinc-300 dark:hover:border-white/15'
-              }`}
-            >
-              <Layers className="w-4 h-4 text-[var(--accent-primary)] shrink-0" />
-              <div className="min-w-0">
-                <p className="text-xs font-semibold">Deck of Cards</p>
-                <p className="text-[11px] text-zinc-500 dark:text-zinc-400 truncate">Swipeable stack</p>
-              </div>
-            </button>
+              <option value="list" className="bg-white dark:bg-[#111318]">
+                Song List — Compact rows
+              </option>
+              <option value="deck" className="bg-white dark:bg-[#111318]">
+                Deck of Cards — Swipeable stack
+              </option>
+            </select>
+            <ChevronDown className="w-4 h-4 text-zinc-500 dark:text-zinc-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
           </div>
         </div>
 
@@ -549,41 +527,29 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </button>
         </div>
 
-        {/* Font Setting */}
-        <div className="space-y-2.5">
-          <div className="flex items-center gap-2 text-xs font-semibold text-zinc-700 dark:text-zinc-300">
+        {/* Typography Dropdown */}
+        <div className="space-y-1.5">
+          <label
+            htmlFor="modal-typography"
+            className="flex items-center gap-2 text-xs font-semibold text-zinc-700 dark:text-zinc-300"
+          >
             <Type className="w-4 h-4 text-[var(--accent-primary)]" />
-            <span>App Font</span>
-          </div>
-
-          <div className="space-y-1.5">
-            {FONT_PRESETS.map((preset) => {
-              const selected = fontFamily === preset.id;
-              return (
-                <button
-                  key={preset.id}
-                  type="button"
-                  onClick={() => onSelectFont(preset.id)}
-                  className={`w-full min-h-[54px] px-3.5 py-2.5 rounded-xl flex items-center justify-between gap-3 text-left border transition-colors ${
-                    selected
-                      ? 'bg-[var(--accent-tint)] border-[var(--accent-border)] text-zinc-900 dark:text-white'
-                      : 'bg-zinc-100 dark:bg-[#0D0F14] border-zinc-200 dark:border-white/[0.06] text-zinc-800 dark:text-zinc-200 hover:border-zinc-300 dark:hover:border-white/15'
-                  }`}
-                >
-                  <div
-                    className="min-w-0 flex-1"
-                    style={{
-                      fontFamily: preset.cssStack,
-                      letterSpacing: preset.letterSpacing,
-                    }}
-                  >
-                    <p className="text-sm font-semibold truncate">{preset.label}</p>
-                    <p className="text-xs text-zinc-500 dark:text-zinc-400 truncate mt-0.5">{preset.description}</p>
-                  </div>
-                  {selected && <Check className="w-4 h-4 text-[var(--accent-primary)] shrink-0" />}
-                </button>
-              );
-            })}
+            <span>Typography</span>
+          </label>
+          <div className="relative">
+            <select
+              id="modal-typography"
+              value={fontFamily}
+              onChange={(e) => onSelectFont(e.target.value as FontOption)}
+              className="w-full min-h-[44px] appearance-none pl-3.5 pr-10 rounded-xl bg-zinc-100 dark:bg-[#0D0F14] border border-zinc-200 dark:border-white/[0.08] text-xs font-semibold text-zinc-900 dark:text-white focus:outline-none focus:border-[var(--accent-primary)] cursor-pointer"
+            >
+              {FONT_PRESETS.map((preset) => (
+                <option key={preset.id} value={preset.id} className="bg-white dark:bg-[#111318]">
+                  {preset.label} — {preset.description}
+                </option>
+              ))}
+            </select>
+            <ChevronDown className="w-4 h-4 text-zinc-500 dark:text-zinc-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
           </div>
         </div>
 

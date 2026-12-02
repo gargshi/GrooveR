@@ -3,19 +3,26 @@ import {
   ArrowLeft,
   ArrowUpDown,
   Check,
+  ChevronDown,
   Clock,
+  Copy,
   Download,
+  ExternalLink,
   Folder,
   FolderPlus,
   Gauge,
   HardDrive,
+  Headphones,
   Heart,
+  Info,
   Layers,
   LayoutGrid,
   List,
   ListMusic,
   Maximize2,
+  MessageSquare,
   Mic2,
+  Monitor,
   Moon,
   MoveHorizontal,
   Palette,
@@ -25,15 +32,19 @@ import {
   RotateCcw,
   Search,
   Settings,
+  Share2,
+  ShieldCheck,
   Shuffle,
   SlidersHorizontal,
   Smartphone,
   Sparkles,
+  Star,
   Sun,
   Trash2,
   Type,
   Upload,
   X,
+  Zap,
 } from 'lucide-react';
 import {
   BUTTON_COLOR_PRESETS,
@@ -235,6 +246,33 @@ export const LibraryViews: React.FC<LibraryViewsProps> = ({
   const [selectedArtistName, setSelectedArtistName] = useState<string | null>(null);
   const [selectedSmartMix, setSelectedSmartMix] = useState<'recent' | 'most-played' | 'favorites' | null>(null);
   const [confirmClear, setConfirmClear] = useState(false);
+
+  // Info / Play Store Review state (persisted locally on device)
+  const [appRating, setAppRating] = useState<number>(() => {
+    try {
+      const saved = window.localStorage.getItem('groover_user_rating');
+      const parsed = saved ? Number(saved) : 0;
+      return Number.isInteger(parsed) && parsed >= 1 && parsed <= 5 ? parsed : 0;
+    } catch {
+      return 0;
+    }
+  });
+  const [appReviewText, setAppReviewText] = useState<string>(() => {
+    try {
+      return window.localStorage.getItem('groover_user_review') || '';
+    } catch {
+      return '';
+    }
+  });
+  const [selectedReviewTags, setSelectedReviewTags] = useState<string[]>(() => {
+    try {
+      const raw = window.localStorage.getItem('groover_user_review_tags');
+      return raw ? (JSON.parse(raw) as string[]) : [];
+    } catch {
+      return [];
+    }
+  });
+  const [infoStatusMsg, setInfoStatusMsg] = useState<string | null>(null);
 
   // Metro Pivot horizontal swipe & quick-jump state
   const [pivotSwipeX, setPivotSwipeX] = useState(0);
@@ -839,7 +877,7 @@ export const LibraryViews: React.FC<LibraryViewsProps> = ({
   );
 
   // Empty Library Onboarding Hero
-  if (tracks.length === 0 && activeView !== 'offline' && activeView !== 'settings') {
+  if (tracks.length === 0 && activeView !== 'offline' && activeView !== 'settings' && activeView !== 'info') {
     return (
       <div
         ref={pivotSectionRef}
@@ -885,6 +923,14 @@ export const LibraryViews: React.FC<LibraryViewsProps> = ({
             <div className="flex items-center gap-1.5">
               <OfflineIndicator />
               <PWAInstallButton compact />
+              <button
+                type="button"
+                onClick={() => onSelectView('info')}
+                className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl bg-black/[0.05] dark:bg-white/[0.05] text-zinc-700 dark:text-zinc-200 hover:text-zinc-900 dark:hover:text-white"
+                aria-label="App info and Play Store rating"
+              >
+                <Info className="w-4 h-4" />
+              </button>
               <button
                 type="button"
                 onClick={onOpenSettings}
@@ -2398,9 +2444,9 @@ export const LibraryViews: React.FC<LibraryViewsProps> = ({
             </p>
           </div>
 
-          {/* Appearance Mode (Light / Dark) Selector */}
+          {/* Appearance Mode (Light / Dark / System Radio Buttons) */}
           <div
-            className={`p-5 border space-y-3 ${
+            className={`p-5 border space-y-3.5 ${
               isPivot
                 ? 'rounded-none bg-white dark:bg-black border-zinc-200 dark:border-white/15'
                 : 'rounded-2xl bg-white dark:bg-[#111318] border-zinc-200 dark:border-white/[0.07]'
@@ -2409,307 +2455,265 @@ export const LibraryViews: React.FC<LibraryViewsProps> = ({
             <div className="flex items-center gap-2.5">
               {colorMode === 'light' ? (
                 <Sun className="w-4 h-4 text-[var(--accent-primary)]" />
+              ) : colorMode === 'system' ? (
+                <Monitor className="w-4 h-4 text-[var(--accent-primary)]" />
               ) : (
                 <Moon className="w-4 h-4 text-[var(--accent-primary)]" />
               )}
               <div>
                 <h2 className="text-sm font-semibold text-zinc-900 dark:text-white">Appearance Mode</h2>
                 <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                  Toggle between Dark Mode and Light Mode across all screens
+                  Choose Light, Dark, or follow your device System appearance
                 </p>
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-2.5">
-              <button
-                type="button"
-                onClick={() => onSelectColorMode('dark')}
-                aria-pressed={colorMode === 'dark'}
-                className={`min-h-[54px] px-3.5 py-2.5 text-left border transition-colors flex items-center gap-3 ${
-                  isPivot ? 'rounded-none' : 'rounded-xl'
-                } ${
-                  colorMode === 'dark'
-                    ? 'bg-[var(--accent-tint)] border-[var(--accent-border)] text-zinc-900 dark:text-white'
-                    : 'bg-zinc-100 dark:bg-[#0D0F14] border-zinc-200 dark:border-white/[0.08] text-zinc-700 dark:text-zinc-300 hover:border-zinc-300 dark:hover:border-white/20'
-                }`}
-              >
-                <Moon className="w-4 h-4 text-[var(--accent-primary)] shrink-0" />
-                <div className="min-w-0">
-                  <p className="text-sm font-semibold">Dark Mode</p>
-                  <p className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-0.5 truncate">Obsidian & OLED dark</p>
-                </div>
-              </button>
-              <button
-                type="button"
-                onClick={() => onSelectColorMode('light')}
-                aria-pressed={colorMode === 'light'}
-                className={`min-h-[54px] px-3.5 py-2.5 text-left border transition-colors flex items-center gap-3 ${
-                  isPivot ? 'rounded-none' : 'rounded-xl'
-                } ${
-                  colorMode === 'light'
-                    ? 'bg-[var(--accent-tint)] border-[var(--accent-border)] text-zinc-900 dark:text-white'
-                    : 'bg-zinc-100 dark:bg-[#0D0F14] border-zinc-200 dark:border-white/[0.08] text-zinc-700 dark:text-zinc-300 hover:border-zinc-300 dark:hover:border-white/20'
-                }`}
-              >
-                <Sun className="w-4 h-4 text-[var(--accent-primary)] shrink-0" />
-                <div className="min-w-0">
-                  <p className="text-sm font-semibold">Light Mode</p>
-                  <p className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-0.5 truncate">Clean daylight contrast</p>
-                </div>
-              </button>
+            <div role="radiogroup" aria-label="Appearance Mode" className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              {(
+                [
+                  { id: 'light', label: 'Light', desc: 'Crisp daylight contrast', Icon: Sun },
+                  { id: 'dark', label: 'Dark', desc: 'Obsidian & OLED dark', Icon: Moon },
+                  { id: 'system', label: 'System', desc: 'Matches device theme', Icon: Monitor },
+                ] as const
+              ).map(({ id, label, desc, Icon }) => {
+                const selected = colorMode === id;
+                return (
+                  <label
+                    key={id}
+                    className={`min-h-[54px] px-3.5 py-2.5 border cursor-pointer transition-colors flex items-center gap-3 ${
+                      isPivot ? 'rounded-none' : 'rounded-xl'
+                    } ${
+                      selected
+                        ? 'bg-[var(--accent-tint)] border-[var(--accent-border)] text-zinc-900 dark:text-white'
+                        : 'bg-zinc-100 dark:bg-[#0D0F14] border-zinc-200 dark:border-white/[0.08] text-zinc-700 dark:text-zinc-300 hover:border-zinc-300 dark:hover:border-white/20'
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name="settings-color-mode"
+                      value={id}
+                      checked={selected}
+                      onChange={() => onSelectColorMode(id)}
+                      className="w-4 h-4 accent-[var(--accent-primary)] shrink-0 cursor-pointer"
+                    />
+                    <Icon className="w-4 h-4 text-[var(--accent-primary)] shrink-0" />
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold leading-tight">{label}</p>
+                      <p className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-0.5 truncate">{desc}</p>
+                    </div>
+                  </label>
+                );
+              })}
             </div>
           </div>
 
-          {/* Interface Theme Selector */}
-          <div
-            className={`p-5 border space-y-3 ${
-              isPivot
-                ? 'rounded-none bg-white dark:bg-black border-zinc-200 dark:border-white/15'
-                : 'rounded-2xl bg-white dark:bg-[#111318] border-zinc-200 dark:border-white/[0.07]'
-            }`}
-          >
-            <div className="flex items-center gap-2.5">
-              <LayoutGrid className="w-4 h-4 text-[var(--accent-primary)]" />
-              <div>
-                <h2 className="text-sm font-semibold text-zinc-900 dark:text-white">Interface Theme</h2>
-                <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                  Switch between modern cards or swipeable Metro Pivot navigation
-                </p>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-2.5">
-              <button
-                type="button"
-                onClick={() => onSelectUiTheme('groover')}
-                className={`min-h-[54px] px-3.5 py-2.5 text-left border transition-colors ${
-                  isPivot ? 'rounded-none' : 'rounded-xl'
-                } ${
-                  uiTheme === 'groover'
-                    ? 'bg-[var(--accent-tint)] border-[var(--accent-border)] text-zinc-900 dark:text-white'
-                    : 'bg-zinc-100 dark:bg-[#0D0F14] border-zinc-200 dark:border-white/[0.08] text-zinc-700 dark:text-zinc-300 hover:border-zinc-300 dark:hover:border-white/20'
-                }`}
-              >
-                <p className="text-sm font-semibold">GrooveR Modern</p>
-                <p className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-0.5">Modern deck & rounded cards</p>
-              </button>
-              <button
-                type="button"
-                onClick={() => onSelectUiTheme('pivot')}
-                className={`min-h-[54px] px-3.5 py-2.5 text-left border transition-colors ${
-                  isPivot ? 'rounded-none' : 'rounded-xl'
-                } ${
-                  uiTheme === 'pivot'
-                    ? 'bg-[var(--accent-tint)] border-[var(--accent-border)] text-zinc-900 dark:text-white'
-                    : 'bg-zinc-100 dark:bg-[#0D0F14] border-zinc-200 dark:border-white/[0.08] text-zinc-700 dark:text-zinc-300 hover:border-zinc-300 dark:hover:border-white/20'
-                }`}
-              >
-                <p className="text-sm font-semibold">Metro Pivot</p>
-                <p className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-0.5">Panoramic swipe headers & tiles</p>
-              </button>
-            </div>
-          </div>
-
-          {/* Swipe Animation Speed Selector */}
-          <div
-            className={`p-5 border space-y-3 ${
-              isPivot
-                ? 'rounded-none bg-white dark:bg-black border-zinc-200 dark:border-white/15'
-                : 'rounded-2xl bg-white dark:bg-[#111318] border-zinc-200 dark:border-white/[0.07]'
-            }`}
-          >
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2.5">
-                <MoveHorizontal className="w-4 h-4 text-[var(--accent-primary)]" />
+          {/* Dropdown Controls Grid: Interface Theme, Swipe Speed, Button Color Scheme, Songs Display, Typography */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {/* Interface Theme Dropdown */}
+            <div
+              className={`p-5 border space-y-3 ${
+                isPivot
+                  ? 'rounded-none bg-white dark:bg-black border-zinc-200 dark:border-white/15'
+                  : 'rounded-2xl bg-white dark:bg-[#111318] border-zinc-200 dark:border-white/[0.07]'
+              }`}
+            >
+              <label htmlFor="settings-ui-theme" className="flex items-start gap-2.5 cursor-pointer">
+                <LayoutGrid className="w-4 h-4 text-[var(--accent-primary)] mt-0.5 shrink-0" />
                 <div>
-                  <h2 className="text-sm font-semibold text-zinc-900 dark:text-white">Swipe Animation Speed</h2>
-                  <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                    Control how fast tabs glide when swiping in Metro Pivot
-                  </p>
+                  <span className="block text-sm font-semibold text-zinc-900 dark:text-white">Interface Theme</span>
+                  <span className="block text-xs text-zinc-500 dark:text-zinc-400">
+                    Switch between GrooveR Modern cards or Metro Pivot swipe headers
+                  </span>
                 </div>
+              </label>
+
+              <div className="relative">
+                <select
+                  id="settings-ui-theme"
+                  value={uiTheme}
+                  onChange={(e) => onSelectUiTheme(e.target.value as UiTheme)}
+                  className={`w-full min-h-[46px] appearance-none pl-3.5 pr-10 bg-zinc-100 dark:bg-[#0D0F14] border border-zinc-200 dark:border-white/[0.1] text-sm font-semibold text-zinc-900 dark:text-white focus:outline-none focus:border-[var(--accent-primary)] cursor-pointer ${
+                    isPivot ? 'rounded-none' : 'rounded-xl'
+                  }`}
+                >
+                  <option value="groover" className="bg-white dark:bg-[#111318]">
+                    GrooveR Modern — Modern deck & rounded cards
+                  </option>
+                  <option value="pivot" className="bg-white dark:bg-[#111318]">
+                    Metro Pivot — Panoramic swipe headers & A–Z tiles
+                  </option>
+                </select>
+                <ChevronDown className="w-4 h-4 text-zinc-500 dark:text-zinc-400 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               </div>
-              <span className="text-xs font-mono-nums text-[var(--accent-soft)]">
-                {swipeDurationMs} ms
+            </div>
+
+            {/* Swipe Animation Speed Dropdown */}
+            <div
+              className={`p-5 border space-y-3 ${
+                isPivot
+                  ? 'rounded-none bg-white dark:bg-black border-zinc-200 dark:border-white/15'
+                  : 'rounded-2xl bg-white dark:bg-[#111318] border-zinc-200 dark:border-white/[0.07]'
+              }`}
+            >
+              <div className="flex items-start justify-between gap-2">
+                <label htmlFor="settings-swipe-speed" className="flex items-start gap-2.5 cursor-pointer">
+                  <MoveHorizontal className="w-4 h-4 text-[var(--accent-primary)] mt-0.5 shrink-0" />
+                  <div>
+                    <span className="block text-sm font-semibold text-zinc-900 dark:text-white">Swipe Animation Speed</span>
+                    <span className="block text-xs text-zinc-500 dark:text-zinc-400">
+                      Control how smoothly tabs glide in Metro Pivot
+                    </span>
+                  </div>
+                </label>
+                <span className="text-xs font-mono-nums text-[var(--accent-soft)] shrink-0">
+                  {swipeDurationMs} ms
+                </span>
+              </div>
+
+              <div className="relative">
+                <select
+                  id="settings-swipe-speed"
+                  value={swipeSpeed}
+                  onChange={(e) => onSelectSwipeSpeed(e.target.value as SwipeSpeedOption)}
+                  className={`w-full min-h-[46px] appearance-none pl-3.5 pr-10 bg-zinc-100 dark:bg-[#0D0F14] border border-zinc-200 dark:border-white/[0.1] text-sm font-semibold text-zinc-900 dark:text-white focus:outline-none focus:border-[var(--accent-primary)] cursor-pointer ${
+                    isPivot ? 'rounded-none' : 'rounded-xl'
+                  }`}
+                >
+                  {SWIPE_SPEED_PRESETS.map((preset) => (
+                    <option key={preset.id} value={preset.id} className="bg-white dark:bg-[#111318]">
+                      {preset.label} — {preset.description}
+                    </option>
+                  ))}
+                </select>
+                <ChevronDown className="w-4 h-4 text-zinc-500 dark:text-zinc-400 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              </div>
+            </div>
+
+            {/* Button Color Scheme Dropdown */}
+            <div
+              className={`p-5 border space-y-3 ${
+                isPivot
+                  ? 'rounded-none bg-white dark:bg-black border-zinc-200 dark:border-white/15'
+                  : 'rounded-2xl bg-white dark:bg-[#111318] border-zinc-200 dark:border-white/[0.07]'
+              }`}
+            >
+              <div className="flex items-start justify-between gap-2">
+                <label htmlFor="settings-button-color" className="flex items-start gap-2.5 cursor-pointer">
+                  <Palette className="w-4 h-4 text-[var(--accent-primary)] mt-0.5 shrink-0" />
+                  <div>
+                    <span className="block text-sm font-semibold text-zinc-900 dark:text-white">Button Color Scheme</span>
+                    <span className="block text-xs text-zinc-500 dark:text-zinc-400">
+                      Accent tint for buttons, toggles & active controls
+                    </span>
+                  </div>
+                </label>
+                <span
+                  className="w-5 h-5 rounded-full border border-black/15 dark:border-white/25 shrink-0 mt-0.5"
+                  style={{
+                    backgroundColor:
+                      BUTTON_COLOR_PRESETS.find((p) => p.id === buttonColorScheme)?.primary ?? '#2E8BFF',
+                  }}
+                  aria-hidden="true"
+                />
+              </div>
+
+              <div className="relative">
+                <select
+                  id="settings-button-color"
+                  value={buttonColorScheme}
+                  onChange={(e) => onSelectButtonColorScheme(e.target.value as ButtonColorScheme)}
+                  className={`w-full min-h-[46px] appearance-none pl-3.5 pr-10 bg-zinc-100 dark:bg-[#0D0F14] border border-zinc-200 dark:border-white/[0.1] text-sm font-semibold text-zinc-900 dark:text-white focus:outline-none focus:border-[var(--accent-primary)] cursor-pointer ${
+                    isPivot ? 'rounded-none' : 'rounded-xl'
+                  }`}
+                >
+                  {BUTTON_COLOR_PRESETS.map((preset) => (
+                    <option key={preset.id} value={preset.id} className="bg-white dark:bg-[#111318]">
+                      {preset.label}
+                    </option>
+                  ))}
+                </select>
+                <ChevronDown className="w-4 h-4 text-zinc-500 dark:text-zinc-400 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              </div>
+            </div>
+
+            {/* Songs Screen Display Dropdown */}
+            <div
+              className={`p-5 border space-y-3 ${
+                isPivot
+                  ? 'rounded-none bg-white dark:bg-black border-zinc-200 dark:border-white/15'
+                  : 'rounded-2xl bg-white dark:bg-[#111318] border-zinc-200 dark:border-white/[0.07]'
+              }`}
+            >
+              <label htmlFor="settings-songs-display" className="flex items-start gap-2.5 cursor-pointer">
+                <Layers className="w-4 h-4 text-[var(--accent-primary)] mt-0.5 shrink-0" />
+                <div>
+                  <span className="block text-sm font-semibold text-zinc-900 dark:text-white">Songs Screen Display</span>
+                  <span className="block text-xs text-zinc-500 dark:text-zinc-400">
+                    Choose compact rows or a swipeable deck of cards
+                  </span>
+                </div>
+              </label>
+
+              <div className="relative">
+                <select
+                  id="settings-songs-display"
+                  value={songsDisplayMode}
+                  onChange={(e) => onSelectSongsDisplayMode(e.target.value as SongsDisplayMode)}
+                  className={`w-full min-h-[46px] appearance-none pl-3.5 pr-10 bg-zinc-100 dark:bg-[#0D0F14] border border-zinc-200 dark:border-white/[0.1] text-sm font-semibold text-zinc-900 dark:text-white focus:outline-none focus:border-[var(--accent-primary)] cursor-pointer ${
+                    isPivot ? 'rounded-none' : 'rounded-xl'
+                  }`}
+                >
+                  <option value="list" className="bg-white dark:bg-[#111318]">
+                    Song List — Compact rows
+                  </option>
+                  <option value="deck" className="bg-white dark:bg-[#111318]">
+                    Deck of Cards — Swipeable stack
+                  </option>
+                </select>
+                <ChevronDown className="w-4 h-4 text-zinc-500 dark:text-zinc-400 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              </div>
+            </div>
+          </div>
+
+          {/* Typography Dropdown */}
+          <div
+            className={`p-5 border space-y-3 ${
+              isPivot
+                ? 'rounded-none bg-white dark:bg-black border-zinc-200 dark:border-white/15'
+                : 'rounded-2xl bg-white dark:bg-[#111318] border-zinc-200 dark:border-white/[0.07]'
+            }`}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label htmlFor="settings-typography" className="flex items-start gap-2.5 cursor-pointer">
+                <Type className="w-4 h-4 text-[var(--accent-primary)] mt-0.5 shrink-0" />
+                <div>
+                  <span className="block text-sm font-semibold text-zinc-900 dark:text-white">Typography</span>
+                  <span className="block text-xs text-zinc-500 dark:text-zinc-400">
+                    Choose your preferred app typeface across titles and lists
+                  </span>
+                </div>
+              </label>
+              <span className="text-xs text-[var(--accent-soft)] font-medium">
+                {FONT_PRESETS.find((p) => p.id === fontFamily)?.label ?? 'System Default'}
               </span>
             </div>
 
-            <div className="grid grid-cols-3 gap-2.5">
-              {SWIPE_SPEED_PRESETS.map((preset) => {
-                const selected = swipeSpeed === preset.id;
-                return (
-                  <button
-                    key={preset.id}
-                    type="button"
-                    onClick={() => onSelectSwipeSpeed(preset.id)}
-                    aria-pressed={selected}
-                    className={`min-h-[52px] px-3.5 py-2.5 text-left border transition-colors ${
-                      isPivot ? 'rounded-none' : 'rounded-xl'
-                    } ${
-                      selected
-                        ? 'bg-[var(--accent-tint)] border-[var(--accent-border)] text-zinc-900 dark:text-white'
-                        : 'bg-zinc-100 dark:bg-[#0D0F14] border-zinc-200 dark:border-white/[0.08] text-zinc-700 dark:text-zinc-300 hover:border-zinc-300 dark:hover:border-white/20'
-                    }`}
-                  >
-                    <p className="text-sm font-semibold">{preset.label}</p>
-                    <p className="text-[11px] font-mono-nums text-zinc-500 dark:text-zinc-400 mt-0.5 truncate">
-                      {preset.description}
-                    </p>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Button Color Scheme Selector */}
-          <div
-            className={`p-5 border space-y-3 ${
-              isPivot
-                ? 'rounded-none bg-white dark:bg-black border-zinc-200 dark:border-white/15'
-                : 'rounded-2xl bg-white dark:bg-[#111318] border-zinc-200 dark:border-white/[0.07]'
-            }`}
-          >
-            <div className="flex items-center gap-2.5">
-              <Palette className="w-4 h-4 text-[var(--accent-primary)]" />
-              <div>
-                <h2 className="text-sm font-semibold text-zinc-900 dark:text-white">Button Color Scheme</h2>
-                <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                  Customize accent colors for buttons, toggles, and active controls
-                </p>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-              {BUTTON_COLOR_PRESETS.map((preset) => {
-                const selected = buttonColorScheme === preset.id;
-                return (
-                  <button
-                    key={preset.id}
-                    type="button"
-                    onClick={() => onSelectButtonColorScheme(preset.id)}
-                    className={`min-h-[48px] px-3.5 py-2 flex items-center justify-between gap-2 text-left border transition-colors ${
-                      isPivot ? 'rounded-none' : 'rounded-xl'
-                    } ${
-                      selected
-                        ? 'bg-[var(--accent-tint)] border-[var(--accent-border)] text-zinc-900 dark:text-white'
-                        : 'bg-zinc-100 dark:bg-[#0D0F14] border-zinc-200 dark:border-white/[0.08] text-zinc-700 dark:text-zinc-300 hover:border-zinc-300 dark:hover:border-white/20'
-                    }`}
-                  >
-                    <span className="flex items-center gap-2.5 min-w-0">
-                      <span
-                        className="w-4 h-4 rounded-full shrink-0 border border-black/15 dark:border-white/25"
-                        style={{ backgroundColor: preset.primary }}
-                        aria-hidden="true"
-                      />
-                      <span className="text-xs font-semibold truncate">{preset.label}</span>
-                    </span>
-                    {selected && <Check className="w-4 h-4 text-[var(--accent-primary)] shrink-0" />}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Songs Screen Display Selector */}
-          <div
-            className={`p-5 border space-y-3 ${
-              isPivot
-                ? 'rounded-none bg-white dark:bg-black border-zinc-200 dark:border-white/15'
-                : 'rounded-2xl bg-white dark:bg-[#111318] border-zinc-200 dark:border-white/[0.07]'
-            }`}
-          >
-            <div className="flex items-center gap-2.5">
-              <Layers className="w-4 h-4 text-[var(--accent-primary)]" />
-              <div>
-                <h2 className="text-sm font-semibold text-zinc-900 dark:text-white">Songs Screen Display</h2>
-                <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                  Choose compact rows or a swipeable deck of cards
-                </p>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-2.5">
-              <button
-                type="button"
-                onClick={() => onSelectSongsDisplayMode('list')}
-                className={`min-h-[54px] px-3.5 py-2.5 text-left border transition-colors flex items-center gap-3 ${
+            <div className="relative">
+              <select
+                id="settings-typography"
+                value={fontFamily}
+                onChange={(e) => onSelectFont(e.target.value as FontOption)}
+                className={`w-full min-h-[46px] appearance-none pl-3.5 pr-10 bg-zinc-100 dark:bg-[#0D0F14] border border-zinc-200 dark:border-white/[0.1] text-sm font-semibold text-zinc-900 dark:text-white focus:outline-none focus:border-[var(--accent-primary)] cursor-pointer ${
                   isPivot ? 'rounded-none' : 'rounded-xl'
-                } ${
-                  songsDisplayMode === 'list'
-                    ? 'bg-[var(--accent-tint)] border-[var(--accent-border)] text-zinc-900 dark:text-white'
-                    : 'bg-zinc-100 dark:bg-[#0D0F14] border-zinc-200 dark:border-white/[0.08] text-zinc-700 dark:text-zinc-300 hover:border-zinc-300 dark:hover:border-white/20'
                 }`}
               >
-                <List className="w-4 h-4 text-[var(--accent-primary)] shrink-0" />
-                <div className="min-w-0">
-                  <p className="text-sm font-semibold">Song List</p>
-                  <p className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-0.5 truncate">Compact rows</p>
-                </div>
-              </button>
-              <button
-                type="button"
-                onClick={() => onSelectSongsDisplayMode('deck')}
-                className={`min-h-[54px] px-3.5 py-2.5 text-left border transition-colors flex items-center gap-3 ${
-                  isPivot ? 'rounded-none' : 'rounded-xl'
-                } ${
-                  songsDisplayMode === 'deck'
-                    ? 'bg-[var(--accent-tint)] border-[var(--accent-border)] text-zinc-900 dark:text-white'
-                    : 'bg-zinc-100 dark:bg-[#0D0F14] border-zinc-200 dark:border-white/[0.08] text-zinc-700 dark:text-zinc-300 hover:border-zinc-300 dark:hover:border-white/20'
-                }`}
-              >
-                <Layers className="w-4 h-4 text-[var(--accent-primary)] shrink-0" />
-                <div className="min-w-0">
-                  <p className="text-sm font-semibold">Deck of Cards</p>
-                  <p className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-0.5 truncate">Swipeable stack</p>
-                </div>
-              </button>
-            </div>
-          </div>
-
-          {/* Font Setting */}
-          <div
-            className={`p-5 border space-y-3 ${
-              isPivot
-                ? 'rounded-none bg-white dark:bg-black border-zinc-200 dark:border-white/15'
-                : 'rounded-2xl bg-white dark:bg-[#111318] border-zinc-200 dark:border-white/[0.07]'
-            }`}
-          >
-            <div className="flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2.5">
-                <Type className="w-4 h-4 text-[var(--accent-primary)]" />
-                <div>
-                  <h2 className="text-sm font-semibold text-zinc-900 dark:text-white">Typography</h2>
-                  <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                    Choose your preferred app font (defaults to system font)
-                  </p>
-                </div>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
-              {FONT_PRESETS.map((preset) => {
-                const selected = fontFamily === preset.id;
-                return (
-                  <button
-                    key={preset.id}
-                    type="button"
-                    onClick={() => onSelectFont(preset.id)}
-                    style={{
-                      fontFamily: preset.cssStack,
-                      letterSpacing: preset.letterSpacing,
-                    }}
-                    className={`min-h-[52px] px-3.5 py-2.5 text-left border transition-colors ${
-                      isPivot ? 'rounded-none' : 'rounded-xl'
-                    } ${
-                      selected
-                        ? 'bg-[var(--accent-tint)] border-[var(--accent-border)] text-zinc-900 dark:text-white'
-                        : 'bg-zinc-100 dark:bg-[#0D0F14] border-zinc-200 dark:border-white/[0.06] text-zinc-700 dark:text-zinc-300 hover:border-zinc-300 dark:hover:border-white/15'
-                    }`}
-                  >
-                    <p className="text-sm font-semibold truncate">{preset.label}</p>
-                    <p className="text-[11px] text-zinc-500 dark:text-zinc-400 truncate mt-0.5">{preset.description}</p>
-                  </button>
-                );
-              })}
+                {FONT_PRESETS.map((preset) => (
+                  <option key={preset.id} value={preset.id} className="bg-white dark:bg-[#111318]">
+                    {preset.label} — {preset.description}
+                  </option>
+                ))}
+              </select>
+              <ChevronDown className="w-4 h-4 text-zinc-500 dark:text-zinc-400 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             </div>
           </div>
 
@@ -2904,6 +2908,379 @@ export const LibraryViews: React.FC<LibraryViewsProps> = ({
           </div>
         </section>
       )}
+
+      {/* INFO / PLAY STORE RELEASE VIEW */}
+      {view === 'info' && (
+        <section className="space-y-6" data-no-pivot-swipe="true">
+          <div>
+            {!isPivot && (
+              <h1 className="font-display text-2xl sm:text-3xl font-bold text-zinc-900 dark:text-white tracking-tight">
+                Info
+              </h1>
+            )}
+            <p className={`text-xs sm:text-sm text-zinc-500 dark:text-zinc-400 ${isPivot ? '' : 'mt-1'}`}>
+              App build details, developer credit, release highlights & Play Store feedback
+            </p>
+          </div>
+
+          {/* Hero App Identity & Play Store Release Card */}
+          <div
+            className={`p-5 sm:p-6 border space-y-5 ${
+              isPivot
+                ? 'rounded-none bg-white dark:bg-black border-zinc-200 dark:border-white/15'
+                : 'rounded-2xl bg-white dark:bg-[#111318] border-zinc-200 dark:border-white/[0.07]'
+            }`}
+          >
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="flex items-center gap-4 min-w-0">
+                <div
+                  className={`w-16 h-16 shrink-0 overflow-hidden border border-zinc-200 dark:border-white/15 bg-zinc-950 flex items-center justify-center ${
+                    isPivot ? 'rounded-none' : 'rounded-2xl'
+                  }`}
+                >
+                  <img
+                    src="/pwa-192x192.png"
+                    alt="GrooveR app icon"
+                    className="w-full h-full object-cover"
+                  />
+                </div>
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2 className="font-display text-xl sm:text-2xl font-bold text-zinc-900 dark:text-white tracking-tight">
+                      GrooveR
+                    </h2>
+                    <span className="text-xs font-mono-nums font-semibold text-[var(--accent-soft)]">
+                      v1.0.0
+                    </span>
+                  </div>
+                  <p className="text-xs sm:text-sm text-zinc-600 dark:text-zinc-300 mt-1">
+                    Pure offline hi-fi audio vault crafted for lossless playback, tactile gesture themes, and zero-cloud freedom.
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  const shareText =
+                    'Listening offline with GrooveR (com.groover.music) — local hi-fi music vault with 5-band EQ & Metro Pivot UI.';
+                  const playUrl = 'https://play.google.com/store/apps/details?id=com.groover.music';
+                  if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+                    void navigator
+                      .share({
+                        title: 'GrooveR — Offline Music Vault',
+                        text: shareText,
+                        url: playUrl,
+                      })
+                      .catch(() => {});
+                  } else if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+                    void navigator.clipboard.writeText(`${shareText} ${playUrl}`).then(() => {
+                      setInfoStatusMsg('Share text & Play Store link copied to clipboard');
+                    });
+                  }
+                }}
+                className={`min-h-[44px] px-4 bg-zinc-100 dark:bg-white/[0.06] hover:bg-zinc-200 dark:hover:bg-white/[0.1] border border-zinc-200 dark:border-white/[0.08] text-zinc-900 dark:text-white text-xs font-semibold inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0 transition-colors ${
+                  isPivot ? 'rounded-none' : 'rounded-xl'
+                }`}
+              >
+                <Share2 className="w-4 h-4 text-[var(--accent-primary)]" />
+                <span>Share GrooveR</span>
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-1">
+              <div
+                className={`p-3.5 bg-zinc-100 dark:bg-[#0D0F14] border border-zinc-200 dark:border-white/[0.06] ${
+                  isPivot ? 'rounded-none' : 'rounded-xl'
+                }`}
+              >
+                <p className="text-[11px] uppercase tracking-wider text-zinc-500 dark:text-zinc-400">Version</p>
+                <p className="text-sm font-bold font-mono-nums text-zinc-900 dark:text-white mt-1">
+                  1.0.0 (Build 11)
+                </p>
+              </div>
+              <div
+                className={`p-3.5 bg-zinc-100 dark:bg-[#0D0F14] border border-zinc-200 dark:border-white/[0.06] ${
+                  isPivot ? 'rounded-none' : 'rounded-xl'
+                }`}
+              >
+                <p className="text-[11px] uppercase tracking-wider text-zinc-500 dark:text-zinc-400">Developer</p>
+                <p className="text-sm font-bold text-zinc-900 dark:text-white mt-1 truncate">
+                  Shivam Garg
+                </p>
+              </div>
+              <div
+                className={`p-3.5 bg-zinc-100 dark:bg-[#0D0F14] border border-zinc-200 dark:border-white/[0.06] ${
+                  isPivot ? 'rounded-none' : 'rounded-xl'
+                }`}
+              >
+                <p className="text-[11px] uppercase tracking-wider text-zinc-500 dark:text-zinc-400">Package ID</p>
+                <p className="text-xs font-semibold font-mono-nums text-zinc-900 dark:text-white mt-1.5 truncate">
+                  com.groover.music
+                </p>
+              </div>
+              <div
+                className={`p-3.5 bg-zinc-100 dark:bg-[#0D0F14] border border-zinc-200 dark:border-white/[0.06] ${
+                  isPivot ? 'rounded-none' : 'rounded-xl'
+                }`}
+              >
+                <p className="text-[11px] uppercase tracking-wider text-zinc-500 dark:text-zinc-400">Release Track</p>
+                <p className="text-sm font-bold text-[var(--accent-soft)] mt-1">
+                  Play Store Ready
+                </p>
+              </div>
+            </div>
+          </div>
+
+          {/* Interactive Rate & Review Card */}
+          <div
+            className={`p-5 sm:p-6 border space-y-4 ${
+              isPivot
+                ? 'rounded-none bg-white dark:bg-black border-zinc-200 dark:border-white/15'
+                : 'rounded-2xl bg-white dark:bg-[#111318] border-zinc-200 dark:border-white/[0.07]'
+            }`}
+          >
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="flex items-start gap-2.5">
+                <Star className="w-5 h-5 text-[var(--accent-primary)] mt-0.5 shrink-0" />
+                <div>
+                  <h2 className="text-base font-semibold text-zinc-900 dark:text-white">Rate & Review GrooveR</h2>
+                  <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
+                    Tap stars to rate your listening experience and draft a Play Store review
+                  </p>
+                </div>
+              </div>
+              {appRating > 0 && (
+                <span className="text-xs font-mono-nums font-semibold text-[var(--accent-soft)]">
+                  {appRating}/5 ·{' '}
+                  {
+                    [
+                      '',
+                      'Needs Tuning',
+                      'Warming Up',
+                      'Solid Beat',
+                      'Studio Crisp',
+                      'Pure Hi-Fi Gold',
+                    ][appRating]
+                  }
+                </span>
+              )}
+            </div>
+
+            {/* 5-Star Rating Selector */}
+            <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Star rating">
+              {[1, 2, 3, 4, 5].map((starValue) => {
+                const filled = starValue <= appRating;
+                return (
+                  <button
+                    key={starValue}
+                    type="button"
+                    onClick={() => {
+                      setAppRating(starValue);
+                      try {
+                        window.localStorage.setItem('groover_user_rating', String(starValue));
+                      } catch {
+                        // ignore storage quota errors
+                      }
+                      setInfoStatusMsg(
+                        `Rated ${starValue} ${starValue === 1 ? 'star' : 'stars'} — thank you for listening!`
+                      );
+                    }}
+                    aria-label={`Rate ${starValue} out of 5 stars`}
+                    aria-pressed={filled}
+                    className={`min-h-[46px] min-w-[46px] flex items-center justify-center border transition-colors ${
+                      isPivot ? 'rounded-none' : 'rounded-xl'
+                    } ${
+                      filled
+                        ? 'bg-[var(--accent-tint)] border-[var(--accent-border)] text-[var(--accent-primary)]'
+                        : 'bg-zinc-100 dark:bg-[#0D0F14] border-zinc-200 dark:border-white/[0.08] text-zinc-400 dark:text-zinc-500 hover:text-zinc-700 dark:hover:text-zinc-200'
+                    }`}
+                  >
+                    <Star className={`w-5 h-5 ${filled ? 'fill-current' : ''}`} />
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Quick Praise Highlights */}
+            <div className="space-y-2">
+              <p className="text-xs font-medium text-zinc-600 dark:text-zinc-400">
+                What stands out most?
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {[
+                  'Metro Pivot Swipes',
+                  'Offline Vault',
+                  '5-Band Equalizer',
+                  'Folder Auto-Scan',
+                  'Clean Dark & Light UI',
+                ].map((tag) => {
+                  const active = selectedReviewTags.includes(tag);
+                  return (
+                    <button
+                      key={tag}
+                      type="button"
+                      onClick={() => {
+                        const next = active
+                          ? selectedReviewTags.filter((t) => t !== tag)
+                          : [...selectedReviewTags, tag];
+                        setSelectedReviewTags(next);
+                        try {
+                          window.localStorage.setItem('groover_user_review_tags', JSON.stringify(next));
+                        } catch {
+                          // ignore
+                        }
+                      }}
+                      className={`min-h-[38px] px-3 text-xs font-medium border transition-colors ${
+                        isPivot ? 'rounded-none' : 'rounded-lg'
+                      } ${
+                        active
+                          ? 'bg-[var(--accent-tint)] border-[var(--accent-border)] text-zinc-900 dark:text-white'
+                          : 'bg-zinc-100 dark:bg-[#0D0F14] border-zinc-200 dark:border-white/[0.08] text-zinc-600 dark:text-zinc-300 hover:border-zinc-300 dark:hover:border-white/20'
+                      }`}
+                    >
+                      {tag}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Review Composer */}
+            <div className="space-y-2">
+              <label htmlFor="groover-review-notes" className="flex items-center gap-2 text-xs font-medium text-zinc-600 dark:text-zinc-400">
+                <MessageSquare className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
+                <span>Your review note (optional)</span>
+              </label>
+              <textarea
+                id="groover-review-notes"
+                rows={3}
+                value={appReviewText}
+                onChange={(e) => setAppReviewText(e.target.value)}
+                placeholder="Share what you love about GrooveR's offline playback, Metro swipe feel, or equalizer..."
+                className={`w-full p-3.5 bg-zinc-100 dark:bg-[#0D0F14] border border-zinc-200 dark:border-white/[0.08] text-sm text-zinc-900 dark:text-white placeholder:text-zinc-500 focus:outline-none focus:border-[var(--accent-primary)] ${
+                  isPivot ? 'rounded-none' : 'rounded-xl'
+                }`}
+              />
+            </div>
+
+            {infoStatusMsg && (
+              <p className="text-xs font-medium text-[var(--accent-soft)] flex items-center gap-1.5">
+                <Check className="w-4 h-4 shrink-0" />
+                <span>{infoStatusMsg}</span>
+              </p>
+            )}
+
+            <div className="flex flex-wrap items-center gap-2.5 pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  try {
+                    window.localStorage.setItem('groover_user_rating', String(appRating || 5));
+                    window.localStorage.setItem('groover_user_review', appReviewText.trim());
+                    window.localStorage.setItem(
+                      'groover_user_review_tags',
+                      JSON.stringify(selectedReviewTags)
+                    );
+                  } catch {
+                    // ignore
+                  }
+                  if (appRating === 0) setAppRating(5);
+                  setInfoStatusMsg('Review saved locally — ready to post on Google Play!');
+                }}
+                className={`min-h-[44px] px-4 bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-[var(--accent-contrast)] text-xs font-semibold inline-flex items-center gap-2 transition-colors ${
+                  isPivot ? 'rounded-none' : 'rounded-xl'
+                }`}
+              >
+                <Check className="w-4 h-4" />
+                <span>Save Review</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  const stars = appRating > 0 ? `${appRating}/5 stars` : '5/5 stars';
+                  const tags = selectedReviewTags.length > 0 ? ` (${selectedReviewTags.join(', ')})` : '';
+                  const note = appReviewText.trim() || 'Clean offline music player with rich EQ and Metro Pivot swipes.';
+                  const full = `GrooveR Review — ${stars}${tags}: ${note}`;
+                  if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+                    void navigator.clipboard.writeText(full).then(() => {
+                      setInfoStatusMsg('Review copied — paste directly into the Google Play listing');
+                    });
+                  }
+                }}
+                className={`min-h-[44px] px-4 bg-zinc-100 dark:bg-white/[0.06] hover:bg-zinc-200 dark:hover:bg-white/[0.1] border border-zinc-200 dark:border-white/[0.08] text-zinc-800 dark:text-zinc-100 text-xs font-medium inline-flex items-center gap-2 transition-colors ${
+                  isPivot ? 'rounded-none' : 'rounded-xl'
+                }`}
+              >
+                <Copy className="w-3.5 h-3.5" />
+                <span>Copy Review</span>
+              </button>
+
+              <a
+                href="https://play.google.com/store/apps/details?id=com.groover.music"
+                target="_blank"
+                rel="noopener noreferrer"
+                className={`min-h-[44px] px-4 bg-zinc-100 dark:bg-white/[0.06] hover:bg-zinc-200 dark:hover:bg-white/[0.1] border border-zinc-200 dark:border-white/[0.08] text-zinc-800 dark:text-zinc-100 text-xs font-medium inline-flex items-center gap-2 transition-colors ${
+                  isPivot ? 'rounded-none' : 'rounded-xl'
+                }`}
+              >
+                <ExternalLink className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
+                <span>Open Google Play Page</span>
+              </a>
+            </div>
+          </div>
+
+          {/* Release Highlights & Offline Privacy Manifesto */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div
+              className={`p-5 border space-y-3 ${
+                isPivot
+                  ? 'rounded-none bg-white dark:bg-black border-zinc-200 dark:border-white/15'
+                  : 'rounded-2xl bg-white dark:bg-[#111318] border-zinc-200 dark:border-white/[0.07]'
+              }`}
+            >
+              <div className="flex items-center gap-2.5">
+                <Zap className="w-4 h-4 text-[var(--accent-primary)]" />
+                <h2 className="text-sm font-semibold text-zinc-900 dark:text-white">What&apos;s New in v1.0.0</h2>
+              </div>
+              <ul className="space-y-2 text-xs text-zinc-600 dark:text-zinc-300 leading-relaxed">
+                <li className="flex items-start gap-2">
+                  <Headphones className="w-3.5 h-3.5 text-[var(--accent-primary)] mt-0.5 shrink-0" />
+                  <span>Dual UI architecture: GrooveR Modern deck mode & Metro Pivot panoramic gestures with adjustable glide speed.</span>
+                </li>
+                <li className="flex items-start gap-2">
+                  <SlidersHorizontal className="w-3.5 h-3.5 text-[var(--accent-primary)] mt-0.5 shrink-0" />
+                  <span>5-Band parametric WebAudio equalizer with preamp gain and bitrate-calibrated global playback speed.</span>
+                </li>
+                <li className="flex items-start gap-2">
+                  <FolderPlus className="w-3.5 h-3.5 text-[var(--accent-primary)] mt-0.5 shrink-0" />
+                  <span>Persistent music folder scanner with deduplicated incremental auto-scans on schedule.</span>
+                </li>
+              </ul>
+            </div>
+
+            <div
+              className={`p-5 border space-y-3 ${
+                isPivot
+                  ? 'rounded-none bg-white dark:bg-black border-zinc-200 dark:border-white/15'
+                  : 'rounded-2xl bg-white dark:bg-[#111318] border-zinc-200 dark:border-white/[0.07]'
+              }`}
+            >
+              <div className="flex items-center gap-2.5">
+                <ShieldCheck className="w-4 h-4 text-[var(--accent-primary)]" />
+                <h2 className="text-sm font-semibold text-zinc-900 dark:text-white">Zero-Cloud Privacy Pledge</h2>
+              </div>
+              <p className="text-xs text-zinc-600 dark:text-zinc-300 leading-relaxed">
+                GrooveR runs 100% locally on your device. No account sign-in, no background analytics, no ads, and no audio uploads leave your phone or computer.
+              </p>
+              <div className="pt-1 text-xs font-mono-nums text-zinc-500 dark:text-zinc-400">
+                Vault status: {tracks.length} {tracks.length === 1 ? 'track' : 'tracks'} · {formatBytes(storageStats.totalAudioBytes)} stored locally
+              </div>
+            </div>
+          </div>
+        </section>
+      )}
     </>
   );
 
@@ -2970,6 +3347,21 @@ export const LibraryViews: React.FC<LibraryViewsProps> = ({
               </button>
               <button
                 type="button"
+                onClick={() => {
+                  resetDrilldowns();
+                  onSelectView('info');
+                }}
+                className={`min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl transition-colors ${
+                  activeView === 'info'
+                    ? 'bg-[var(--accent-tint)] text-[var(--accent-primary)]'
+                    : 'bg-black/[0.05] dark:bg-white/[0.05] text-zinc-700 dark:text-zinc-200 hover:text-zinc-900 dark:hover:text-white'
+                }`}
+                aria-label="App info and Play Store rating"
+              >
+                <Info className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
                 onClick={onOpenSettings}
                 className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl bg-black/[0.05] dark:bg-white/[0.05] text-zinc-700 dark:text-zinc-200 hover:text-zinc-900 dark:hover:text-white"
                 aria-label="Open settings"
@@ -3008,7 +3400,7 @@ export const LibraryViews: React.FC<LibraryViewsProps> = ({
           </div>
 
           {/* Mobile Search Bar */}
-          {activeView !== 'offline' && activeView !== 'settings' && (
+          {activeView !== 'offline' && activeView !== 'settings' && activeView !== 'info' && (
             <div className="relative lg:hidden">
               <Search className="w-4 h-4 text-zinc-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input

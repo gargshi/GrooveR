@@ -1,4 +1,4 @@
-export type LibraryView = 'songs' | 'albums' | 'artists' | 'playlists' | 'offline' | 'settings';
+export type LibraryView = 'songs' | 'albums' | 'artists' | 'playlists' | 'offline' | 'settings' | 'info';
 
 export type RepeatMode = 'off' | 'all' | 'one';
 
@@ -104,7 +104,7 @@ export type SongsDisplayMode = 'list' | 'deck';
 
 export type UiTheme = 'groover' | 'pivot';
 
-export type ColorMode = 'dark' | 'light';
+export type ColorMode = 'dark' | 'light' | 'system';
 
 export type ButtonColorScheme = 'blue' | 'cyan' | 'emerald' | 'crimson' | 'amber' | 'orange';
 

@@ -11,6 +11,7 @@ export const PIVOT_TABS: Array<{ id: LibraryView; label: string }> = [
   { id: 'artists', label: 'artists' },
   { id: 'offline', label: 'vault' },
   { id: 'settings', label: 'settings' },
+  { id: 'info', label: 'info' },
 ];
 
 interface PivotHeaderProps {

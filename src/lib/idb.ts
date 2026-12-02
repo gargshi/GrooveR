@@ -251,7 +251,10 @@ export async function loadSettings(): Promise<PersistedSettings> {
   const buttonColorScheme = validSchemes.includes(stored.buttonColorScheme)
     ? stored.buttonColorScheme
     : DEFAULT_SETTINGS.buttonColorScheme;
-  const colorMode: ColorMode = stored.colorMode === 'light' ? 'light' : 'dark';
+  const colorMode: ColorMode =
+    stored.colorMode === 'light' || stored.colorMode === 'dark' || stored.colorMode === 'system'
+      ? stored.colorMode
+      : DEFAULT_SETTINGS.colorMode;
   const validSwipeSpeeds: SwipeSpeedOption[] = ['fast', 'elegant', 'slow'];
   const swipeSpeed = validSwipeSpeeds.includes(stored.swipeSpeed)
     ? stored.swipeSpeed

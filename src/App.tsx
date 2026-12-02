@@ -286,6 +286,27 @@ export default function App() {
   }, [settings.buttonColorScheme, settings.colorMode]);
 
   useEffect(() => {
+    if (
+      settings.colorMode !== 'system' ||
+      typeof window === 'undefined' ||
+      typeof window.matchMedia !== 'function'
+    ) {
+      return;
+    }
+    const media = window.matchMedia('(prefers-color-scheme: dark)');
+    const onSystemThemeChange = () => {
+      applyColorMode('system');
+      applyButtonColorScheme(settings.buttonColorScheme, 'system');
+    };
+    if (typeof media.addEventListener === 'function') {
+      media.addEventListener('change', onSystemThemeChange);
+      return () => media.removeEventListener('change', onSystemThemeChange);
+    }
+    media.addListener(onSystemThemeChange);
+    return () => media.removeListener(onSystemThemeChange);
+  }, [settings.colorMode, settings.buttonColorScheme]);
+
+  useEffect(() => {
     engine.setPlaybackRate(settings.playbackRate);
   }, [engine, settings.playbackRate]);
 
