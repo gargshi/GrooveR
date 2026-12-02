@@ -1,8 +1,11 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
+  ArrowUpDown,
   Check,
+  Clock,
   Download,
+  Folder,
   FolderPlus,
   Gauge,
   HardDrive,
@@ -18,6 +21,7 @@ import {
   Palette,
   Play,
   Plus,
+  RefreshCw,
   RotateCcw,
   Search,
   Settings,
@@ -48,6 +52,7 @@ import { describeSmartRules, resolvePlaylistTracks } from '../lib/smartPlaylists
 import {
   AlbumSummary,
   ArtistSummary,
+  AutoScanInterval,
   ButtonColorScheme,
   ColorMode,
   FontOption,
@@ -115,6 +120,12 @@ interface LibraryViewsProps {
   onSelectPlaylist: (id: string | null) => void;
   onImportFiles: () => void;
   onImportFolder: () => void;
+  scanFolderName: string | null;
+  lastScanAt: number | null;
+  autoScanIntervalMinutes: AutoScanInterval;
+  onScanNow: () => void;
+  onChangeAutoScanInterval: (interval: AutoScanInterval) => void;
+  onClearScanFolder: () => void;
   onPlayTrackList: (list: Track[], startIndex: number) => void;
   onShuffleTrackList: (list: Track[]) => void;
   onPlayNext: (track: Track) => void;
@@ -169,6 +180,12 @@ export const LibraryViews: React.FC<LibraryViewsProps> = ({
   onSelectPlaylist,
   onImportFiles,
   onImportFolder,
+  scanFolderName,
+  lastScanAt,
+  autoScanIntervalMinutes,
+  onScanNow,
+  onChangeAutoScanInterval,
+  onClearScanFolder,
   onPlayTrackList,
   onShuffleTrackList,
   onPlayNext,
@@ -243,6 +260,7 @@ export const LibraryViews: React.FC<LibraryViewsProps> = ({
     startX: number;
     startY: number;
     startTime: number;
+    minDragX: number;
     locked: 'none' | 'horizontal' | 'vertical';
   } | null>(null);
   const pivotContainerWidthRef = useRef(pivotContainerWidth);
@@ -313,6 +331,12 @@ export const LibraryViews: React.FC<LibraryViewsProps> = ({
     }
 
     if (!isPivot || prevView === activeView) return;
+
+    const mainEl = pivotSectionRef.current?.closest('main');
+    if (mainEl && mainEl.scrollTop > 0) {
+      mainEl.scrollTop = 0;
+    }
+
     if (commitJustCompletedRef.current) {
       commitJustCompletedRef.current = false;
       return;
@@ -325,19 +349,20 @@ export const LibraryViews: React.FC<LibraryViewsProps> = ({
     const forwardDist = (nextIdx - prevIdx + total) % total;
     const backwardDist = (prevIdx - nextIdx + total) % total;
     const enterSign = forwardDist <= backwardDist ? 1 : -1;
-    const distance = Math.min(180, Math.max(90, pivotContainerWidthRef.current * 0.42));
+    const distance = Math.min(132, Math.max(72, pivotContainerWidthRef.current * 0.32));
     const duration = swipeDurationMsRef.current;
 
     if (typeof pane.animate === 'function') {
       const anim = pane.animate(
         [
-          { transform: `translate3d(${enterSign * distance}px, 0, 0)`, opacity: 0.28 },
+          { transform: `translate3d(${enterSign * distance}px, 0, 0)`, opacity: 0.65 },
           { transform: 'translate3d(0, 0, 0)', opacity: 1 },
         ],
         {
           duration,
           easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
           fill: 'none',
+          composite: 'replace',
         }
       );
       return () => {
@@ -650,11 +675,13 @@ export const LibraryViews: React.FC<LibraryViewsProps> = ({
         pivotSettleTimerRef.current = null;
         setPivotSettlingSide(null);
       }
+      const startedInHeader = Boolean(target?.closest('header'));
       pivotDragRef.current = {
         pointerId: e.pointerId,
         startX: e.clientX,
         startY: e.clientY,
         startTime: performance.now(),
+        minDragX: startedInHeader ? 22 : 14,
         locked: 'none',
       };
     },
@@ -672,7 +699,7 @@ export const LibraryViews: React.FC<LibraryViewsProps> = ({
       const absY = Math.abs(deltaY);
 
       if (drag.locked === 'none') {
-        if (absX < 14 && absY < 14) return;
+        if (absX < drag.minDragX && absY < 14) return;
         if (absY > absX * 1.1) {
           drag.locked = 'vertical';
           return;
@@ -1042,93 +1069,79 @@ export const LibraryViews: React.FC<LibraryViewsProps> = ({
               ))}
             </div>
 
-            {/* Layout Switcher + Paired Sort Control */}
-            <div className="flex items-center justify-between md:justify-end gap-2">
+            {/* View & Sort Dropdowns */}
+            <div className="flex flex-wrap items-center justify-between md:justify-end gap-2">
+              {!isPivot && (
+                <button
+                  type="button"
+                  onClick={() => onSelectView('artists')}
+                  className="lg:hidden min-h-[44px] px-3 rounded-xl bg-white dark:bg-[#111318] border border-zinc-200 dark:border-white/[0.07] text-xs font-medium text-zinc-700 dark:text-zinc-300 inline-flex items-center gap-1.5 whitespace-nowrap"
+                >
+                  <Mic2 className="w-3.5 h-3.5 text-zinc-500 dark:text-zinc-400" />
+                  <span>Artists</span>
+                </button>
+              )}
+
+              {/* View Dropdown (List / Deck) */}
               <div
-                className={`inline-flex items-center gap-1 p-1 border shrink-0 ${
+                className={`inline-flex items-center border overflow-hidden ${
                   isPivot
                     ? 'rounded-none bg-zinc-50 dark:bg-[#0D0F14] border-zinc-200 dark:border-white/15'
                     : 'rounded-xl bg-white dark:bg-[#111318] border-zinc-200 dark:border-white/[0.07]'
                 }`}
-                role="group"
-                aria-label="Songs display layout"
               >
-                <button
-                  type="button"
-                  onClick={() => onSelectSongsDisplayMode('list')}
-                  className={`min-h-[38px] px-2.5 text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
-                    isPivot ? 'rounded-none' : 'rounded-lg'
-                  } ${
-                    songsDisplayMode === 'list'
-                      ? 'bg-[var(--accent-primary)] text-[var(--accent-contrast)]'
-                      : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
-                  }`}
-                  aria-pressed={songsDisplayMode === 'list'}
-                  aria-label="List view"
+                <span className="pl-2.5 pr-1 text-[11px] font-medium text-zinc-500 dark:text-zinc-400 inline-flex items-center gap-1 pointer-events-none select-none whitespace-nowrap">
+                  {songsDisplayMode === 'deck' ? (
+                    <Layers className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
+                  ) : (
+                    <List className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
+                  )}
+                  <span>View</span>
+                </span>
+                <select
+                  aria-label="Songs view mode"
+                  value={songsDisplayMode}
+                  onChange={(e) => onSelectSongsDisplayMode(e.target.value as SongsDisplayMode)}
+                  className="min-h-[44px] md:min-h-[40px] pl-1 pr-2.5 bg-transparent text-xs font-medium text-zinc-800 dark:text-zinc-100 focus:outline-none cursor-pointer"
                 >
-                  <List className="w-3.5 h-3.5" />
-                  <span>List</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onSelectSongsDisplayMode('deck')}
-                  className={`min-h-[38px] px-2.5 text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
-                    isPivot ? 'rounded-none' : 'rounded-lg'
-                  } ${
-                    songsDisplayMode === 'deck'
-                      ? 'bg-[var(--accent-primary)] text-[var(--accent-contrast)]'
-                      : 'text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
-                  }`}
-                  aria-pressed={songsDisplayMode === 'deck'}
-                  aria-label="Deck of cards view"
-                >
-                  <Layers className="w-3.5 h-3.5" />
-                  <span>Deck</span>
-                </button>
+                  <option value="list" className="bg-white dark:bg-[#111318]">List</option>
+                  <option value="deck" className="bg-white dark:bg-[#111318]">Deck</option>
+                </select>
               </div>
 
-              <div className="flex items-center gap-1.5 min-w-0">
-                {!isPivot && (
-                  <button
-                    type="button"
-                    onClick={() => onSelectView('artists')}
-                    className="lg:hidden min-h-[44px] px-3 rounded-xl bg-white dark:bg-[#111318] border border-zinc-200 dark:border-white/[0.07] text-xs font-medium text-zinc-700 dark:text-zinc-300 inline-flex items-center gap-1.5 whitespace-nowrap"
-                  >
-                    <Mic2 className="w-3.5 h-3.5 text-zinc-500 dark:text-zinc-400" />
-                    <span>Artists</span>
-                  </button>
-                )}
-
-                <div
-                  className={`inline-flex items-center border overflow-hidden ${
-                    isPivot
-                      ? 'rounded-none bg-zinc-50 dark:bg-[#0D0F14] border-zinc-200 dark:border-white/15'
-                      : 'rounded-xl bg-white dark:bg-[#111318] border-zinc-200 dark:border-white/[0.07]'
-                  }`}
+              {/* Unified Sort Dropdown (Date, Alphabet, Artist, Album, Duration, Plays) */}
+              <div
+                className={`inline-flex items-center border overflow-hidden min-w-0 ${
+                  isPivot
+                    ? 'rounded-none bg-zinc-50 dark:bg-[#0D0F14] border-zinc-200 dark:border-white/15'
+                    : 'rounded-xl bg-white dark:bg-[#111318] border-zinc-200 dark:border-white/[0.07]'
+                }`}
+              >
+                <span className="pl-2.5 pr-1 text-[11px] font-medium text-zinc-500 dark:text-zinc-400 inline-flex items-center gap-1 pointer-events-none select-none whitespace-nowrap">
+                  <ArrowUpDown className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
+                  <span>Sort</span>
+                </span>
+                <select
+                  aria-label="Sort songs"
+                  value={`${sortField}:${sortDir}`}
+                  onChange={(e) => {
+                    const [field, dir] = e.target.value.split(':') as [SortField, SortDirection];
+                    setSortField(field);
+                    setSortDir(dir);
+                  }}
+                  className="min-h-[44px] md:min-h-[40px] pl-1 pr-2.5 bg-transparent text-xs font-medium text-zinc-800 dark:text-zinc-100 focus:outline-none cursor-pointer"
                 >
-                  <select
-                    aria-label="Sort songs by"
-                    value={sortField}
-                    onChange={(e) => setSortField(e.target.value as SortField)}
-                    className="min-h-[44px] md:min-h-[40px] pl-3 pr-2 bg-transparent text-xs font-medium text-zinc-800 dark:text-zinc-200 focus:outline-none"
-                  >
-                    <option value="addedAt" className="bg-white dark:bg-[#111318]">Date Added</option>
-                    <option value="title" className="bg-white dark:bg-[#111318]">Title</option>
-                    <option value="artist" className="bg-white dark:bg-[#111318]">Artist</option>
-                    <option value="album" className="bg-white dark:bg-[#111318]">Album</option>
-                    <option value="duration" className="bg-white dark:bg-[#111318]">Duration</option>
-                    <option value="playCount" className="bg-white dark:bg-[#111318]">Most Played</option>
-                  </select>
-
-                  <button
-                    type="button"
-                    onClick={() => setSortDir((d) => (d === 'asc' ? 'desc' : 'asc'))}
-                    className="min-h-[44px] md:min-h-[40px] px-3 border-l border-zinc-200 dark:border-white/15 text-xs font-mono-nums font-medium text-zinc-700 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white hover:bg-black/[0.04] dark:hover:bg-white/[0.05] whitespace-nowrap transition-colors"
-                    aria-label="Toggle sort direction"
-                  >
-                    {sortDir === 'asc' ? 'A–Z' : 'Z–A'}
-                  </button>
-                </div>
+                  <option value="addedAt:desc" className="bg-white dark:bg-[#111318]">Date Added (Newest)</option>
+                  <option value="addedAt:asc" className="bg-white dark:bg-[#111318]">Date Added (Oldest)</option>
+                  <option value="title:asc" className="bg-white dark:bg-[#111318]">Alphabetical (A–Z)</option>
+                  <option value="title:desc" className="bg-white dark:bg-[#111318]">Alphabetical (Z–A)</option>
+                  <option value="artist:asc" className="bg-white dark:bg-[#111318]">Artist (A–Z)</option>
+                  <option value="artist:desc" className="bg-white dark:bg-[#111318]">Artist (Z–A)</option>
+                  <option value="album:asc" className="bg-white dark:bg-[#111318]">Album (A–Z)</option>
+                  <option value="duration:desc" className="bg-white dark:bg-[#111318]">Duration (Longest)</option>
+                  <option value="duration:asc" className="bg-white dark:bg-[#111318]">Duration (Shortest)</option>
+                  <option value="playCount:desc" className="bg-white dark:bg-[#111318]">Most Played</option>
+                </select>
               </div>
             </div>
           </div>
@@ -2176,6 +2189,117 @@ export const LibraryViews: React.FC<LibraryViewsProps> = ({
                   <span>Export Library JSON</span>
                 </button>
               </div>
+            </div>
+          </div>
+
+          {/* Music Folder Scanner & Auto-Scan */}
+          <div
+            className={`p-5 border space-y-4 ${
+              isPivot
+                ? 'rounded-none bg-white dark:bg-black border-zinc-200 dark:border-white/15'
+                : 'rounded-2xl bg-white dark:bg-[#111318] border-zinc-200 dark:border-white/[0.07]'
+            }`}
+          >
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-start gap-3 min-w-0">
+                <Folder className="w-5 h-5 text-[var(--accent-primary)] shrink-0 mt-0.5" />
+                <div className="min-w-0">
+                  <h2 className="text-sm font-semibold text-zinc-900 dark:text-white">
+                    Music Folder Scanner
+                  </h2>
+                  <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5 truncate">
+                    {scanFolderName ? (
+                      <>
+                        Folder: <span className="font-medium text-zinc-800 dark:text-zinc-200">{scanFolderName}</span>
+                        <span aria-hidden="true"> · </span>
+                        <span className="font-mono-nums">
+                          {lastScanAt
+                            ? `Last scanned ${new Date(lastScanAt).toLocaleString([], {
+                                month: 'short',
+                                day: 'numeric',
+                                hour: '2-digit',
+                                minute: '2-digit',
+                              })}`
+                            : 'Ready to scan'}
+                        </span>
+                      </>
+                    ) : (
+                      'No scan folder configured yet'
+                    )}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={onImportFolder}
+                  disabled={isImporting}
+                  className={`min-h-[44px] px-3.5 bg-zinc-200/80 dark:bg-white/[0.06] hover:bg-zinc-300/80 dark:hover:bg-white/[0.1] disabled:opacity-40 border border-zinc-300 dark:border-white/15 text-zinc-800 dark:text-zinc-100 text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap transition-colors ${
+                    isPivot ? 'rounded-none' : 'rounded-xl'
+                  }`}
+                >
+                  <FolderPlus className="w-4 h-4 text-[var(--accent-primary)]" />
+                  <span>{scanFolderName ? 'Change Folder' : 'Set Folder'}</span>
+                </button>
+
+                {scanFolderName && (
+                  <button
+                    type="button"
+                    onClick={onClearScanFolder}
+                    disabled={isImporting}
+                    className={`min-h-[44px] px-3 bg-transparent hover:bg-zinc-200/60 dark:hover:bg-white/[0.06] disabled:opacity-40 border border-zinc-300 dark:border-white/15 text-zinc-600 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white text-xs font-medium whitespace-nowrap transition-colors ${
+                      isPivot ? 'rounded-none' : 'rounded-xl'
+                    }`}
+                  >
+                    Unlink
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={onScanNow}
+                  disabled={isImporting}
+                  className={`min-h-[44px] px-4 bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] disabled:opacity-50 text-[var(--accent-contrast)] text-xs font-semibold inline-flex items-center gap-2 whitespace-nowrap transition-colors ${
+                    isPivot ? 'rounded-none' : 'rounded-xl'
+                  }`}
+                >
+                  <RefreshCw className={`w-4 h-4 ${isImporting ? 'animate-spin' : ''}`} />
+                  <span>{isImporting ? 'Scanning...' : 'Scan Now'}</span>
+                </button>
+              </div>
+            </div>
+
+            <div className="pt-3 border-t border-zinc-200 dark:border-white/[0.08] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <Clock className="w-4 h-4 text-zinc-500 dark:text-zinc-400 shrink-0" />
+                <div>
+                  <p className="text-xs font-semibold text-zinc-900 dark:text-white">
+                    Auto-Scan Interval
+                  </p>
+                  <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                    Automatically check the set folder for new songs while GrooveR is open
+                  </p>
+                </div>
+              </div>
+
+              <select
+                aria-label="Auto-scan interval"
+                value={autoScanIntervalMinutes}
+                onChange={(e) =>
+                  onChangeAutoScanInterval(Number(e.target.value) as AutoScanInterval)
+                }
+                className={`min-h-[44px] px-3.5 bg-zinc-100 dark:bg-[#0D0F14] border border-zinc-300 dark:border-white/15 text-xs font-medium text-zinc-900 dark:text-white focus:outline-none focus:border-[var(--accent-primary)] cursor-pointer ${
+                  isPivot ? 'rounded-none' : 'rounded-xl'
+                }`}
+              >
+                <option value={0} className="bg-white dark:bg-[#111318]">Off (Manual only)</option>
+                <option value={5} className="bg-white dark:bg-[#111318]">Every 5 minutes</option>
+                <option value={15} className="bg-white dark:bg-[#111318]">Every 15 minutes</option>
+                <option value={30} className="bg-white dark:bg-[#111318]">Every 30 minutes</option>
+                <option value={60} className="bg-white dark:bg-[#111318]">Every 1 hour</option>
+                <option value={360} className="bg-white dark:bg-[#111318]">Every 6 hours</option>
+              </select>
             </div>
           </div>
 

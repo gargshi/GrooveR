@@ -1,12 +1,13 @@
-import { ButtonColorScheme, ColorMode, EqSettings, PersistedSettings, Playlist, StorageEstimateInfo, SwipeSpeedOption, Track } from '../types/music';
+import { AutoScanInterval, ButtonColorScheme, ColorMode, EqSettings, PersistedSettings, Playlist, StorageEstimateInfo, SwipeSpeedOption, Track } from '../types/music';
 
 const DB_NAME = 'groover_offline_db';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 
 const STORE_TRACKS = 'tracks';
 const STORE_AUDIO = 'audioBlobs';
 const STORE_PLAYLISTS = 'playlists';
 const STORE_SETTINGS = 'settings';
+const STORE_FOLDER_HANDLES = 'folderHandles';
 
 export const DEFAULT_EQ: EqSettings = {
   enabled: true,
@@ -36,6 +37,9 @@ export const DEFAULT_SETTINGS: PersistedSettings = {
   colorMode: 'dark',
   buttonColorScheme: 'blue',
   swipeSpeed: 'elegant',
+  autoScanIntervalMinutes: 0,
+  scanFolderName: null,
+  lastScanAt: null,
   eq: DEFAULT_EQ,
 };
 
@@ -58,6 +62,9 @@ function openDatabase(): Promise<IDBDatabase> {
       }
       if (!db.objectStoreNames.contains(STORE_SETTINGS)) {
         db.createObjectStore(STORE_SETTINGS, { keyPath: 'id' });
+      }
+      if (!db.objectStoreNames.contains(STORE_FOLDER_HANDLES)) {
+        db.createObjectStore(STORE_FOLDER_HANDLES, { keyPath: 'id' });
       }
     };
     req.onsuccess = () => resolve(req.result);
@@ -249,12 +256,27 @@ export async function loadSettings(): Promise<PersistedSettings> {
   const swipeSpeed = validSwipeSpeeds.includes(stored.swipeSpeed)
     ? stored.swipeSpeed
     : DEFAULT_SETTINGS.swipeSpeed;
+  const validIntervals: AutoScanInterval[] = [0, 5, 15, 30, 60, 360];
+  const autoScanIntervalMinutes = validIntervals.includes(stored.autoScanIntervalMinutes)
+    ? stored.autoScanIntervalMinutes
+    : DEFAULT_SETTINGS.autoScanIntervalMinutes;
+  const scanFolderName =
+    typeof stored.scanFolderName === 'string' && stored.scanFolderName.trim().length > 0
+      ? stored.scanFolderName
+      : null;
+  const lastScanAt =
+    typeof stored.lastScanAt === 'number' && Number.isFinite(stored.lastScanAt)
+      ? stored.lastScanAt
+      : null;
   return {
     ...DEFAULT_SETTINGS,
     ...stored,
     colorMode,
     buttonColorScheme,
     swipeSpeed,
+    autoScanIntervalMinutes,
+    scanFolderName,
+    lastScanAt,
     playbackRate:
       typeof stored.playbackRate === 'number' && Number.isFinite(stored.playbackRate)
         ? Math.min(2, Math.max(0.5, stored.playbackRate))
@@ -282,6 +304,47 @@ export async function saveSettings(settings: PersistedSettings): Promise<void> {
     tx.onerror = () => {
       db.close();
       reject(tx.error ?? new Error('Failed to save settings'));
+    };
+  });
+}
+
+export async function saveScanFolderHandle(handle: unknown): Promise<void> {
+  const db = await openDatabase();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction([STORE_FOLDER_HANDLES], 'readwrite');
+    tx.objectStore(STORE_FOLDER_HANDLES).put({ id: 'primary-music-folder', handle });
+    tx.oncomplete = () => {
+      db.close();
+      resolve();
+    };
+    tx.onerror = () => {
+      db.close();
+      reject(tx.error ?? new Error('Failed to store folder handle'));
+    };
+  });
+}
+
+export async function loadScanFolderHandle<T = unknown>(): Promise<T | null> {
+  const record = await runTx<{ id: string; handle: T } | undefined>(
+    [STORE_FOLDER_HANDLES],
+    'readonly',
+    (tx) => tx.objectStore(STORE_FOLDER_HANDLES).get('primary-music-folder')
+  );
+  return record?.handle ?? null;
+}
+
+export async function clearScanFolderHandle(): Promise<void> {
+  const db = await openDatabase();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction([STORE_FOLDER_HANDLES], 'readwrite');
+    tx.objectStore(STORE_FOLDER_HANDLES).delete('primary-music-folder');
+    tx.oncomplete = () => {
+      db.close();
+      resolve();
+    };
+    tx.onerror = () => {
+      db.close();
+      reject(tx.error ?? new Error('Failed to clear folder handle'));
     };
   });
 }

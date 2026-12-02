@@ -14,6 +14,7 @@ import { GrooveAudioEngine } from './lib/audioEngine';
 import { applyAppFont, applyButtonColorScheme, applyColorMode, applyUiScale } from './lib/fonts';
 import {
   clearOfflineLibrary,
+  clearScanFolderHandle,
   DEFAULT_SETTINGS,
   deletePlaylist,
   deleteTrackWithAudio,
@@ -21,14 +22,17 @@ import {
   getAllTracks,
   getStorageStats,
   getTrackAudioBlob,
+  loadScanFolderHandle,
   loadSettings,
   savePlaylist,
+  saveScanFolderHandle,
   saveSettings,
   saveTrackWithAudio,
   updateTrackRecord,
 } from './lib/idb';
 import { parseAudioFileToTrack } from './lib/metadataParser';
 import {
+  AutoScanInterval,
   ButtonColorScheme,
   ColorMode,
   EqSettings,
@@ -49,6 +53,43 @@ import {
 
 const AUDIO_EXT_REGEX = /\.(mp3|flac|wav|m4a|aac|ogg|opus|webm)$/i;
 const SLEEP_STEPS = [null, 15, 30, 45, 60] as const;
+
+interface DirectoryHandleLike {
+  kind: 'directory' | 'file';
+  name: string;
+  values?: () => AsyncIterable<DirectoryHandleLike>;
+  getFile?: () => Promise<File>;
+  queryPermission?: (descriptor?: { mode?: 'read' | 'readwrite' }) => Promise<'granted' | 'denied' | 'prompt'>;
+  requestPermission?: (descriptor?: { mode?: 'read' | 'readwrite' }) => Promise<'granted' | 'denied' | 'prompt'>;
+}
+
+async function collectAudioFilesFromDirectoryHandle(
+  dirHandle: DirectoryHandleLike
+): Promise<File[]> {
+  const collected: File[] = [];
+  if (!dirHandle.values) return collected;
+
+  const walk = async (dir: DirectoryHandleLike) => {
+    if (!dir.values) return;
+    for await (const entry of dir.values()) {
+      if (entry.kind === 'file' && entry.getFile) {
+        try {
+          const file = await entry.getFile();
+          if (file.type.startsWith('audio/') || AUDIO_EXT_REGEX.test(file.name)) {
+            collected.push(file);
+          }
+        } catch {
+          // Ignore unreadable individual entries
+        }
+      } else if (entry.kind === 'directory') {
+        await walk(entry);
+      }
+    }
+  };
+
+  await walk(dirHandle);
+  return collected;
+}
 
 export default function App() {
   const engineRef = useRef<GrooveAudioEngine | null>(null);
@@ -113,6 +154,13 @@ export default function App() {
 
   const libraryBackHandlerRef = useRef<(() => boolean) | null>(null);
   const handleHardwareBackRef = useRef<() => boolean>(() => false);
+  const tracksRef = useRef<Track[]>(tracks);
+  tracksRef.current = tracks;
+  const queueIdsRef = useRef<string[]>(queueIds);
+  queueIdsRef.current = queueIds;
+  const isImportingRef = useRef(false);
+  const scanFolderHandleRef = useRef<DirectoryHandleLike | null>(null);
+  const fallbackFolderFilesRef = useRef<File[] | null>(null);
 
   const showToast = useCallback((msg: string) => {
     setToastMessage(msg);
@@ -134,12 +182,14 @@ export default function App() {
     let cancelled = false;
     (async () => {
       try {
-        const [loadedTracks, loadedPlaylists, loadedSettings] = await Promise.all([
+        const [loadedTracks, loadedPlaylists, loadedSettings, loadedFolderHandle] = await Promise.all([
           getAllTracks(),
           getAllPlaylists(),
           loadSettings(),
+          loadScanFolderHandle<DirectoryHandleLike>(),
         ]);
         if (cancelled) return;
+        scanFolderHandleRef.current = loadedFolderHandle;
 
         // Clean up any legacy sample tracks if present
         const legacySamples = loadedTracks.filter((t) => t.isSample);
@@ -801,44 +851,205 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [handleTogglePlay]);
 
-  // File Import Pipeline
+  // File Import Pipeline (with optional deduplication for folder scans & auto-scans)
   const processImportedFiles = useCallback(
-    async (fileList: FileList | File[]) => {
+    async (
+      fileList: FileList | File[],
+      options?: { deduplicate?: boolean; folderName?: string; silentIfNoNew?: boolean }
+    ): Promise<number> => {
       const audioFiles = Array.from(fileList).filter(
         (f) => f.type.startsWith('audio/') || AUDIO_EXT_REGEX.test(f.name)
       );
       if (audioFiles.length === 0) {
-        showToast('No supported audio files found (MP3, FLAC, M4A, WAV, OGG)');
-        return;
+        if (!options?.silentIfNoNew) {
+          showToast('No supported audio files found (MP3, FLAC, M4A, WAV, OGG)');
+        }
+        return 0;
       }
 
+      let filesToImport = audioFiles;
+      if (options?.deduplicate) {
+        const existingKeys = new Set(
+          tracksRef.current.map((t) => `${t.fileName.toLowerCase()}::${t.fileSize}`)
+        );
+        filesToImport = audioFiles.filter(
+          (f) => !existingKeys.has(`${f.name.toLowerCase()}::${f.size}`)
+        );
+        if (filesToImport.length === 0) {
+          if (!options?.silentIfNoNew) {
+            showToast(
+              options?.folderName
+                ? `All ${audioFiles.length} tracks in "${options.folderName}" are already in your vault`
+                : 'All tracks in folder are already in your vault'
+            );
+          }
+          return 0;
+        }
+      }
+
+      isImportingRef.current = true;
       setIsImporting(true);
       const addedTracks: Track[] = [];
       try {
-        for (let i = 0; i < audioFiles.length; i++) {
-          const file = audioFiles[i];
-          setImportProgressText(`Indexing ${i + 1} of ${audioFiles.length}: ${file.name}`);
+        for (let i = 0; i < filesToImport.length; i++) {
+          const file = filesToImport[i];
+          setImportProgressText(`Indexing ${i + 1} of ${filesToImport.length}: ${file.name}`);
           const { track, blob } = await parseAudioFileToTrack(file);
           await saveTrackWithAudio(track, blob);
           addedTracks.push(track);
         }
 
-        const nextTracks = [...addedTracks, ...tracks];
+        const nextTracks = [...addedTracks, ...tracksRef.current];
+        tracksRef.current = nextTracks;
         setTracks(nextTracks);
         await refreshStorageStats(nextTracks);
-        if (queueIds.length === 0 && addedTracks.length > 0) {
+        if (queueIdsRef.current.length === 0 && addedTracks.length > 0) {
           setQueueIds(nextTracks.map((t) => t.id));
         }
+        const suffix = options?.folderName ? ` from "${options.folderName}"` : ' to offline vault';
         showToast(
-          `Saved ${addedTracks.length} ${addedTracks.length === 1 ? 'track' : 'tracks'} to offline vault`
+          `Saved ${addedTracks.length} ${options?.deduplicate ? 'new ' : ''}${
+            addedTracks.length === 1 ? 'track' : 'tracks'
+          }${suffix}`
         );
+        return addedTracks.length;
       } finally {
+        isImportingRef.current = false;
         setIsImporting(false);
         setImportProgressText(null);
       }
     },
-    [tracks, queueIds.length, refreshStorageStats, showToast]
+    [refreshStorageStats, showToast]
   );
+
+  const handleSelectScanFolder = useCallback(async () => {
+    const picker = (
+      window as unknown as {
+        showDirectoryPicker?: (opts?: { mode?: 'read' | 'readwrite' }) => Promise<DirectoryHandleLike>;
+      }
+    ).showDirectoryPicker;
+
+    if (typeof picker === 'function') {
+      try {
+        const dirHandle = await picker({ mode: 'read' });
+        scanFolderHandleRef.current = dirHandle;
+        fallbackFolderFilesRef.current = null;
+        await saveScanFolderHandle(dirHandle);
+        updateSettings((prev) => ({
+          ...prev,
+          scanFolderName: dirHandle.name,
+        }));
+        const files = await collectAudioFilesFromDirectoryHandle(dirHandle);
+        await processImportedFiles(files, {
+          deduplicate: true,
+          folderName: dirHandle.name,
+        });
+        updateSettings((prev) => ({
+          ...prev,
+          scanFolderName: dirHandle.name,
+          lastScanAt: Date.now(),
+        }));
+        return;
+      } catch (err) {
+        if (err instanceof DOMException && err.name === 'AbortError') {
+          return;
+        }
+        // Fallback to hidden directory input if directory picker fails in restricted contexts
+      }
+    }
+    folderInputRef.current?.click();
+  }, [processImportedFiles, updateSettings]);
+
+  const handleScanFolderNow = useCallback(
+    async (isAuto = false) => {
+      if (isImportingRef.current) return;
+
+      const handle =
+        scanFolderHandleRef.current ?? (await loadScanFolderHandle<DirectoryHandleLike>());
+      if (handle) {
+        scanFolderHandleRef.current = handle;
+        let permission: 'granted' | 'denied' | 'prompt' = 'granted';
+        if (handle.queryPermission) {
+          try {
+            permission = await handle.queryPermission({ mode: 'read' });
+          } catch {
+            permission = 'prompt';
+          }
+        }
+        if (permission !== 'granted') {
+          if (isAuto) return;
+          if (handle.requestPermission) {
+            try {
+              permission = await handle.requestPermission({ mode: 'read' });
+            } catch {
+              permission = 'denied';
+            }
+          }
+        }
+        if (permission !== 'granted') {
+          if (!isAuto) {
+            showToast('Folder access needed — tap Change Folder to grant read access');
+          }
+          return;
+        }
+
+        const files = await collectAudioFilesFromDirectoryHandle(handle);
+        await processImportedFiles(files, {
+          deduplicate: true,
+          folderName: handle.name,
+          silentIfNoNew: isAuto,
+        });
+        updateSettings((prev) => ({
+          ...prev,
+          scanFolderName: handle.name,
+          lastScanAt: Date.now(),
+        }));
+        return;
+      }
+
+      if (fallbackFolderFilesRef.current && fallbackFolderFilesRef.current.length > 0) {
+        await processImportedFiles(fallbackFolderFilesRef.current, {
+          deduplicate: true,
+          folderName: settings.scanFolderName ?? undefined,
+          silentIfNoNew: isAuto,
+        });
+        updateSettings((prev) => ({ ...prev, lastScanAt: Date.now() }));
+        return;
+      }
+
+      if (!isAuto) {
+        await handleSelectScanFolder();
+      }
+    },
+    [handleSelectScanFolder, processImportedFiles, settings.scanFolderName, showToast, updateSettings]
+  );
+
+  const handleClearScanFolder = useCallback(() => {
+    scanFolderHandleRef.current = null;
+    fallbackFolderFilesRef.current = null;
+    void clearScanFolderHandle();
+    updateSettings((prev) => ({
+      ...prev,
+      scanFolderName: null,
+      lastScanAt: null,
+      autoScanIntervalMinutes: 0,
+    }));
+    showToast('Cleared linked scan folder');
+  }, [showToast, updateSettings]);
+
+  const handleScanFolderNowRef = useRef(handleScanFolderNow);
+  handleScanFolderNowRef.current = handleScanFolderNow;
+
+  useEffect(() => {
+    if (!isHydrated || settings.autoScanIntervalMinutes <= 0 || !settings.scanFolderName) {
+      return;
+    }
+    const intervalMs = settings.autoScanIntervalMinutes * 60_000;
+    const timer = window.setInterval(() => {
+      void handleScanFolderNowRef.current(true);
+    }, intervalMs);
+    return () => window.clearInterval(timer);
+  }, [isHydrated, settings.autoScanIntervalMinutes, settings.scanFolderName]);
 
   const handlePlayTrackList = useCallback(
     (list: Track[], startIndex: number) => {
@@ -1165,7 +1376,22 @@ export default function App() {
         {...({ webkitdirectory: '' } as React.InputHTMLAttributes<HTMLInputElement>)}
         className="hidden"
         onChange={(e) => {
-          if (e.target.files?.length) void processImportedFiles(e.target.files);
+          if (e.target.files?.length) {
+            const files = Array.from(e.target.files);
+            const firstRel = (files[0] as File & { webkitRelativePath?: string }).webkitRelativePath;
+            const folderName = firstRel?.split('/')[0]?.trim() || 'Music Folder';
+            fallbackFolderFilesRef.current = files;
+            scanFolderHandleRef.current = null;
+            updateSettings((prev) => ({
+              ...prev,
+              scanFolderName: folderName,
+              lastScanAt: Date.now(),
+            }));
+            void processImportedFiles(files, {
+              deduplicate: true,
+              folderName,
+            });
+          }
           e.target.value = '';
         }}
       />
@@ -1191,7 +1417,7 @@ export default function App() {
             setSmartPlaylistModalState({ open: true, editingPlaylist: null })
           }
           onImportFiles={() => fileInputRef.current?.click()}
-          onImportFolder={() => folderInputRef.current?.click()}
+          onImportFolder={() => void handleSelectScanFolder()}
           onOpenEq={() => setIsEqOpen(true)}
           onOpenSettings={() => setIsSettingsOpen(true)}
           trackCount={tracks.length}
@@ -1219,7 +1445,15 @@ export default function App() {
               }}
               onSelectPlaylist={setActivePlaylistId}
               onImportFiles={() => fileInputRef.current?.click()}
-              onImportFolder={() => folderInputRef.current?.click()}
+              onImportFolder={() => void handleSelectScanFolder()}
+              scanFolderName={settings.scanFolderName}
+              lastScanAt={settings.lastScanAt}
+              autoScanIntervalMinutes={settings.autoScanIntervalMinutes}
+              onScanNow={() => void handleScanFolderNow(false)}
+              onChangeAutoScanInterval={(interval: AutoScanInterval) =>
+                updateSettings((prev) => ({ ...prev, autoScanIntervalMinutes: interval }))
+              }
+              onClearScanFolder={handleClearScanFolder}
               onPlayTrackList={handlePlayTrackList}
               onShuffleTrackList={handleShuffleTrackList}
               onPlayNext={handlePlayNext}

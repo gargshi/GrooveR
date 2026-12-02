@@ -39,6 +39,7 @@ export const CoverArt: React.FC<CoverArtProps> = ({
         alt={alt}
         referrerPolicy="no-referrer"
         loading="lazy"
+        decoding="async"
         onError={() => setErrored(true)}
         className="w-full h-full object-cover"
       />

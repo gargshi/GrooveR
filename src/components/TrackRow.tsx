@@ -51,7 +51,7 @@ export const TrackRow: React.FC<TrackRowProps> = ({
 
   return (
     <div
-      className={`group relative flex items-center gap-3 px-3 sm:px-4 min-h-[64px] py-2 transition-colors ${
+      className={`group relative flex items-center gap-3 px-3 sm:px-4 min-h-[64px] py-2 transition-colors [content-visibility:auto] [contain-intrinsic-size:auto_64px] ${
         isPivot ? 'rounded-none' : 'rounded-xl'
       } ${
         isActive

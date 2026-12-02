@@ -110,6 +110,8 @@ export type ButtonColorScheme = 'blue' | 'cyan' | 'emerald' | 'crimson' | 'amber
 
 export type SwipeSpeedOption = 'fast' | 'elegant' | 'slow';
 
+export type AutoScanInterval = 0 | 5 | 15 | 30 | 60 | 360;
+
 export interface PersistedSettings {
   id: string;
   volume: number;
@@ -125,6 +127,9 @@ export interface PersistedSettings {
   colorMode: ColorMode;
   buttonColorScheme: ButtonColorScheme;
   swipeSpeed: SwipeSpeedOption;
+  autoScanIntervalMinutes: AutoScanInterval;
+  scanFolderName: string | null;
+  lastScanAt: number | null;
   eq: EqSettings;
   lastTrackId?: string;
 }
