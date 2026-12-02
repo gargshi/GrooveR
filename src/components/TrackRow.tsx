@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Edit3,
   Heart,
@@ -30,6 +31,12 @@ interface TrackRowProps {
   isPivot?: boolean;
 }
 
+interface MenuCoords {
+  right: number;
+  top?: number;
+  bottom?: number;
+}
+
 export const TrackRow: React.FC<TrackRowProps> = ({
   track,
   index,
@@ -48,10 +55,55 @@ export const TrackRow: React.FC<TrackRowProps> = ({
   isPivot = false,
 }) => {
   const [menuOpen, setMenuOpen] = useState(false);
+  const [menuCoords, setMenuCoords] = useState<MenuCoords | null>(null);
+  const menuBtnRef = useRef<HTMLButtonElement | null>(null);
+  const menuBoxRef = useRef<HTMLDivElement | null>(null);
+
+  const openMenu = () => {
+    if (menuOpen) {
+      setMenuOpen(false);
+      return;
+    }
+    const rect = menuBtnRef.current?.getBoundingClientRect();
+    if (rect) {
+      const spaceBelow = window.innerHeight - rect.bottom;
+      const openAbove = spaceBelow < 240 && rect.top > 220;
+      const right = Math.max(12, window.innerWidth - rect.right);
+      setMenuCoords(
+        openAbove
+          ? { right, bottom: Math.max(12, window.innerHeight - rect.top + 6) }
+          : { right, top: Math.min(window.innerHeight - 120, rect.bottom + 6) }
+      );
+    } else {
+      setMenuCoords({ right: 16, top: 80 });
+    }
+    setMenuOpen(true);
+  };
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMenuOpen(false);
+    };
+    const onScroll = (e: Event) => {
+      if (menuBoxRef.current && e.target instanceof Node && menuBoxRef.current.contains(e.target)) {
+        return;
+      }
+      setMenuOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('scroll', onScroll, { capture: true, passive: true });
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('scroll', onScroll, true);
+    };
+  }, [menuOpen]);
 
   return (
     <div
-      className={`group relative flex items-center gap-3 px-3 sm:px-4 min-h-[64px] py-2 transition-colors [content-visibility:auto] [contain-intrinsic-size:auto_64px] ${
+      className={`group relative flex items-center gap-3 px-3 sm:px-4 min-h-[64px] py-2 transition-colors ${
+        menuOpen ? 'z-30' : '[content-visibility:auto] [contain-intrinsic-size:auto_64px]'
+      } ${
         isPivot ? 'rounded-none' : 'rounded-xl'
       } ${
         isActive
@@ -155,107 +207,131 @@ export const TrackRow: React.FC<TrackRowProps> = ({
 
         <div className="relative">
           <button
+            ref={menuBtnRef}
             type="button"
-            onClick={() => setMenuOpen((prev) => !prev)}
+            onClick={openMenu}
             className="min-h-[44px] min-w-[40px] flex items-center justify-center rounded-lg text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white hover:bg-black/[0.06] dark:hover:bg-white/[0.06]"
             aria-label={`Actions for ${track.title}`}
+            aria-expanded={menuOpen}
           >
             <MoreVertical className="w-4 h-4" />
           </button>
 
-          {menuOpen && (
-            <>
-              <div
-                className="fixed inset-0 z-40"
-                onClick={() => setMenuOpen(false)}
-                aria-hidden="true"
-              />
-              <div className="absolute right-0 top-11 z-50 w-52 rounded-xl bg-white dark:bg-[#161922] border border-zinc-200 dark:border-white/10 shadow-2xl p-1.5 space-y-0.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMenuOpen(false);
-                    onPlayNext();
+          {menuOpen &&
+            menuCoords &&
+            typeof document !== 'undefined' &&
+            createPortal(
+              <div data-no-pivot-swipe="true">
+                <div
+                  className="fixed inset-0 z-[70]"
+                  onClick={() => setMenuOpen(false)}
+                  aria-hidden="true"
+                />
+                <div
+                  ref={menuBoxRef}
+                  role="menu"
+                  aria-label={`Actions for ${track.title}`}
+                  style={{
+                    right: `${menuCoords.right}px`,
+                    ...(menuCoords.top !== undefined ? { top: `${menuCoords.top}px` } : {}),
+                    ...(menuCoords.bottom !== undefined ? { bottom: `${menuCoords.bottom}px` } : {}),
                   }}
-                  className="w-full min-h-[40px] px-3 rounded-lg text-left text-xs font-medium text-zinc-700 dark:text-zinc-200 hover:bg-black/[0.05] dark:hover:bg-white/[0.07] flex items-center gap-2.5"
+                  className={`fixed z-[80] w-56 max-h-[65vh] overflow-y-auto bg-white dark:bg-[#161922] border border-zinc-200 dark:border-white/15 shadow-2xl p-1.5 space-y-0.5 ${
+                    isPivot ? 'rounded-none' : 'rounded-xl'
+                  }`}
                 >
-                  <ListPlus className="w-4 h-4 text-zinc-500 dark:text-zinc-400" />
-                  <span>Play Next</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMenuOpen(false);
-                    onAddToQueue();
-                  }}
-                  className="w-full min-h-[40px] px-3 rounded-lg text-left text-xs font-medium text-zinc-700 dark:text-zinc-200 hover:bg-black/[0.05] dark:hover:bg-white/[0.07] flex items-center gap-2.5"
-                >
-                  <PlusCircle className="w-4 h-4 text-zinc-500 dark:text-zinc-400" />
-                  <span>Add to Queue</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMenuOpen(false);
-                    onEdit();
-                  }}
-                  className="w-full min-h-[40px] px-3 rounded-lg text-left text-xs font-medium text-zinc-700 dark:text-zinc-200 hover:bg-black/[0.05] dark:hover:bg-white/[0.07] flex items-center gap-2.5"
-                >
-                  <Edit3 className="w-4 h-4 text-zinc-500 dark:text-zinc-400" />
-                  <span>Edit Track Info</span>
-                </button>
-
-                {playlists.some((pl) => !pl.isSmart) && (
-                  <div className="pt-1 mt-1 border-t border-zinc-200 dark:border-white/[0.08]">
-                    <p className="px-3 py-1 text-[11px] font-medium text-zinc-500">
-                      Add to Playlist
-                    </p>
-                    {playlists
-                      .filter((pl) => !pl.isSmart)
-                      .map((pl) => (
-                        <button
-                          key={pl.id}
-                          type="button"
-                          onClick={() => {
-                            setMenuOpen(false);
-                            onAddToPlaylist(pl.id);
-                          }}
-                          className="w-full min-h-[36px] px-3 rounded-lg text-left text-xs text-zinc-600 dark:text-zinc-300 hover:bg-black/[0.05] dark:hover:bg-white/[0.07] truncate"
-                        >
-                          {pl.name}
-                        </button>
-                      ))}
-                  </div>
-                )}
-
-                {onRemoveFromPlaylist && removeFromPlaylistLabel && (
                   <button
                     type="button"
+                    role="menuitem"
                     onClick={() => {
                       setMenuOpen(false);
-                      onRemoveFromPlaylist();
+                      onPlayNext();
                     }}
-                    className="w-full min-h-[40px] px-3 rounded-lg text-left text-xs font-medium text-amber-600 dark:text-amber-300 hover:bg-amber-500/10 flex items-center gap-2.5 border-t border-zinc-200 dark:border-white/[0.08] mt-1 pt-1"
+                    className="w-full min-h-[42px] px-3 rounded-lg text-left text-xs font-medium text-zinc-700 dark:text-zinc-200 hover:bg-black/[0.05] dark:hover:bg-white/[0.07] flex items-center gap-2.5"
+                  >
+                    <ListPlus className="w-4 h-4 text-zinc-500 dark:text-zinc-400" />
+                    <span>Play Next</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      onAddToQueue();
+                    }}
+                    className="w-full min-h-[42px] px-3 rounded-lg text-left text-xs font-medium text-zinc-700 dark:text-zinc-200 hover:bg-black/[0.05] dark:hover:bg-white/[0.07] flex items-center gap-2.5"
+                  >
+                    <PlusCircle className="w-4 h-4 text-zinc-500 dark:text-zinc-400" />
+                    <span>Add to Queue</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      onEdit();
+                    }}
+                    className="w-full min-h-[42px] px-3 rounded-lg text-left text-xs font-medium text-zinc-700 dark:text-zinc-200 hover:bg-black/[0.05] dark:hover:bg-white/[0.07] flex items-center gap-2.5"
+                  >
+                    <Edit3 className="w-4 h-4 text-zinc-500 dark:text-zinc-400" />
+                    <span>Edit Track Info</span>
+                  </button>
+
+                  {playlists.some((pl) => !pl.isSmart) && (
+                    <div className="pt-1 mt-1 border-t border-zinc-200 dark:border-white/[0.08]">
+                      <p className="px-3 py-1 text-[11px] font-medium text-zinc-500">
+                        Add to Playlist
+                      </p>
+                      {playlists
+                        .filter((pl) => !pl.isSmart)
+                        .map((pl) => (
+                          <button
+                            key={pl.id}
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                              setMenuOpen(false);
+                              onAddToPlaylist(pl.id);
+                            }}
+                            className="w-full min-h-[38px] px-3 rounded-lg text-left text-xs text-zinc-600 dark:text-zinc-300 hover:bg-black/[0.05] dark:hover:bg-white/[0.07] truncate"
+                          >
+                            {pl.name}
+                          </button>
+                        ))}
+                    </div>
+                  )}
+
+                  {onRemoveFromPlaylist && removeFromPlaylistLabel && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        onRemoveFromPlaylist();
+                      }}
+                      className="w-full min-h-[42px] px-3 rounded-lg text-left text-xs font-medium text-amber-600 dark:text-amber-300 hover:bg-amber-500/10 flex items-center gap-2.5 border-t border-zinc-200 dark:border-white/[0.08] mt-1 pt-1"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                      <span>{removeFromPlaylistLabel}</span>
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      onDelete();
+                    }}
+                    className="w-full min-h-[42px] px-3 rounded-lg text-left text-xs font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 flex items-center gap-2.5 border-t border-zinc-200 dark:border-white/[0.08] mt-1 pt-1"
                   >
                     <Trash2 className="w-4 h-4" />
-                    <span>{removeFromPlaylistLabel}</span>
+                    <span>Delete from Vault</span>
                   </button>
-                )}
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMenuOpen(false);
-                    onDelete();
-                  }}
-                  className="w-full min-h-[40px] px-3 rounded-lg text-left text-xs font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 flex items-center gap-2.5 border-t border-zinc-200 dark:border-white/[0.08] mt-1 pt-1"
-                >
-                  <Trash2 className="w-4 h-4" />
-                  <span>Delete from Vault</span>
-                </button>
-              </div>
-            </>
-          )}
+                </div>
+              </div>,
+              document.body
+            )}
         </div>
       </div>
     </div>
