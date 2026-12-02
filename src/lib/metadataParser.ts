@@ -415,7 +415,7 @@ export async function parseAudioFileToTrack(file: File): Promise<{ track: Track;
   return { track, blob: file };
 }
 
-export async function resizeImageFileToDataUrl(file: File, maxDim = 600): Promise<string> {
+export async function resizeImageFileToDataUrl(file: Blob, maxDim = 600): Promise<string> {
   const raw = await new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(String(reader.result));

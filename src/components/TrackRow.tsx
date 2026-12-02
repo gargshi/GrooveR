@@ -7,6 +7,7 @@ import {
   MoreVertical,
   Play,
   PlusCircle,
+  Sparkles,
   Trash2,
 } from 'lucide-react';
 import { formatDuration } from '../lib/formatters';
@@ -25,6 +26,7 @@ interface TrackRowProps {
   onToggleFavorite: () => void;
   onAddToPlaylist: (playlistId: string) => void;
   onEdit: () => void;
+  onFetchMetadata?: () => void;
   onDelete: () => void;
   removeFromPlaylistLabel?: string;
   onRemoveFromPlaylist?: () => void;
@@ -49,6 +51,7 @@ export const TrackRow: React.FC<TrackRowProps> = ({
   onToggleFavorite,
   onAddToPlaylist,
   onEdit,
+  onFetchMetadata,
   onDelete,
   removeFromPlaylistLabel,
   onRemoveFromPlaylist,
@@ -276,6 +279,20 @@ export const TrackRow: React.FC<TrackRowProps> = ({
                     <Edit3 className="w-4 h-4 text-zinc-500 dark:text-zinc-400" />
                     <span>Edit Track Info</span>
                   </button>
+                  {onFetchMetadata && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        onFetchMetadata();
+                      }}
+                      className="w-full min-h-[42px] px-3 rounded-lg text-left text-xs font-medium text-zinc-700 dark:text-zinc-200 hover:bg-black/[0.05] dark:hover:bg-white/[0.07] flex items-center gap-2.5"
+                    >
+                      <Sparkles className="w-4 h-4 text-[var(--accent-primary)]" />
+                      <span>Fetch Metadata & Art</span>
+                    </button>
+                  )}
 
                   {playlists.some((pl) => !pl.isSmart) && (
                     <div className="pt-1 mt-1 border-t border-zinc-200 dark:border-white/[0.08]">

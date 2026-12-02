@@ -30,6 +30,7 @@ import {
   saveTrackWithAudio,
   updateTrackRecord,
 } from './lib/idb';
+import { fetchBestTrackMetadata } from './lib/metadataLookup';
 import { parseAudioFileToTrack } from './lib/metadataParser';
 import { base64ToFile, getNativeFolderScannerPlugin } from './lib/nativeFolderScanner';
 import {
@@ -1617,6 +1618,46 @@ export default function App() {
     [trackMap, showToast]
   );
 
+  const fetchingMetadataIdsRef = useRef<Set<string>>(new Set());
+
+  const handleFetchTrackMetadata = useCallback(
+    async (track: Track) => {
+      if (fetchingMetadataIdsRef.current.has(track.id)) return;
+      fetchingMetadataIdsRef.current.add(track.id);
+      showToast(`Fetching metadata for "${track.title}"...`);
+      try {
+        const result = await fetchBestTrackMetadata(track);
+        if (!result) {
+          showToast('No match found — open Edit Track Info to search manually');
+          return;
+        }
+        const latest = tracksRef.current.find((t) => t.id === track.id) ?? track;
+        const updated: Track = {
+          ...latest,
+          ...result.update,
+        };
+        await updateTrackRecord(updated);
+        const nextTracks = tracksRef.current.map((t) => (t.id === track.id ? updated : t));
+        tracksRef.current = nextTracks;
+        setTracks(nextTracks);
+        showToast(
+          result.update.coverArt && result.update.coverArt !== latest.coverArt
+            ? `Updated art & metadata for "${updated.title}"`
+            : `Updated metadata for "${updated.title}"`
+        );
+      } catch (err) {
+        showToast(
+          err instanceof Error
+            ? err.message
+            : 'Unable to fetch online metadata right now'
+        );
+      } finally {
+        fetchingMetadataIdsRef.current.delete(track.id);
+      }
+    },
+    [showToast]
+  );
+
   const handleDeleteTrack = useCallback(
     async (trackId: string) => {
       const target = tracksRef.current.find((t) => t.id === trackId);
@@ -1985,6 +2026,7 @@ export default function App() {
               }
               onDeletePlaylist={handleDeletePlaylist}
               onEditTrack={(trk) => setEditingTrack(trk)}
+              onFetchTrackMetadata={(trk) => void handleFetchTrackMetadata(trk)}
               onDeleteTrack={(id) => void handleDeleteTrack(id)}
               onExportManifest={handleExportManifest}
               onClearLibrary={handleClearLibrary}

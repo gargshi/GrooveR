@@ -147,6 +147,7 @@ interface LibraryViewsProps {
   onRenamePlaylist: (playlist: Playlist) => void;
   onDeletePlaylist: (playlistId: string) => void;
   onEditTrack: (track: Track) => void;
+  onFetchTrackMetadata: (track: Track) => void;
   onDeleteTrack: (trackId: string) => void;
   onExportManifest: () => void;
   onClearLibrary: () => Promise<void>;
@@ -209,6 +210,7 @@ export const LibraryViews: React.FC<LibraryViewsProps> = ({
   onRenamePlaylist,
   onDeletePlaylist,
   onEditTrack,
+  onFetchTrackMetadata,
   onDeleteTrack,
   onExportManifest,
   onClearLibrary,
@@ -1193,6 +1195,7 @@ export const LibraryViews: React.FC<LibraryViewsProps> = ({
               onToggleFavorite={onToggleFavorite}
               onAddToPlaylist={onAddToPlaylist}
               onEditTrack={onEditTrack}
+              onFetchMetadata={onFetchTrackMetadata}
               onDeleteTrack={onDeleteTrack}
             />
           ) : isPivot && isAlphaSortedSongs ? (
@@ -1229,6 +1232,7 @@ export const LibraryViews: React.FC<LibraryViewsProps> = ({
                           onToggleFavorite={() => onToggleFavorite(trk.id)}
                           onAddToPlaylist={(plId) => onAddToPlaylist(plId, trk.id)}
                           onEdit={() => onEditTrack(trk)}
+onFetchMetadata={() => onFetchTrackMetadata(trk)}
                           onDelete={() => onDeleteTrack(trk.id)}
                         />
                       );
@@ -1254,6 +1258,7 @@ export const LibraryViews: React.FC<LibraryViewsProps> = ({
                   onToggleFavorite={() => onToggleFavorite(trk.id)}
                   onAddToPlaylist={(plId) => onAddToPlaylist(plId, trk.id)}
                   onEdit={() => onEditTrack(trk)}
+onFetchMetadata={() => onFetchTrackMetadata(trk)}
                   onDelete={() => onDeleteTrack(trk.id)}
                 />
               ))}
@@ -1274,6 +1279,7 @@ export const LibraryViews: React.FC<LibraryViewsProps> = ({
                   onToggleFavorite={() => onToggleFavorite(trk.id)}
                   onAddToPlaylist={(plId) => onAddToPlaylist(plId, trk.id)}
                   onEdit={() => onEditTrack(trk)}
+onFetchMetadata={() => onFetchTrackMetadata(trk)}
                   onDelete={() => onDeleteTrack(trk.id)}
                 />
               ))}
@@ -1372,6 +1378,7 @@ export const LibraryViews: React.FC<LibraryViewsProps> = ({
                     onToggleFavorite={() => onToggleFavorite(trk.id)}
                     onAddToPlaylist={(plId) => onAddToPlaylist(plId, trk.id)}
                     onEdit={() => onEditTrack(trk)}
+onFetchMetadata={() => onFetchTrackMetadata(trk)}
                     onDelete={() => onDeleteTrack(trk.id)}
                   />
                 ))}
@@ -1556,6 +1563,7 @@ export const LibraryViews: React.FC<LibraryViewsProps> = ({
                     onToggleFavorite={() => onToggleFavorite(trk.id)}
                     onAddToPlaylist={(plId) => onAddToPlaylist(plId, trk.id)}
                     onEdit={() => onEditTrack(trk)}
+onFetchMetadata={() => onFetchTrackMetadata(trk)}
                     onDelete={() => onDeleteTrack(trk.id)}
                   />
                 ))}
@@ -1817,6 +1825,7 @@ export const LibraryViews: React.FC<LibraryViewsProps> = ({
                           onToggleFavorite={() => onToggleFavorite(trk.id)}
                           onAddToPlaylist={(plId) => onAddToPlaylist(plId, trk.id)}
                           onEdit={() => onEditTrack(trk)}
+onFetchMetadata={() => onFetchTrackMetadata(trk)}
                           onDelete={() => onDeleteTrack(trk.id)}
                           removeFromPlaylistLabel={
                             activePlaylist.isSmart ? undefined : 'Remove from Playlist'
@@ -1898,6 +1907,7 @@ export const LibraryViews: React.FC<LibraryViewsProps> = ({
                     onToggleFavorite={() => onToggleFavorite(trk.id)}
                     onAddToPlaylist={(plId) => onAddToPlaylist(plId, trk.id)}
                     onEdit={() => onEditTrack(trk)}
+onFetchMetadata={() => onFetchTrackMetadata(trk)}
                     onDelete={() => onDeleteTrack(trk.id)}
                   />
                 ))}

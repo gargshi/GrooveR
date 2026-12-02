@@ -10,6 +10,7 @@ import {
   Play,
   PlusCircle,
   Shuffle,
+  Sparkles,
   Trash2,
 } from 'lucide-react';
 import { formatDuration } from '../lib/formatters';
@@ -28,6 +29,7 @@ interface SongDeckViewProps {
   onToggleFavorite: (trackId: string) => void;
   onAddToPlaylist: (playlistId: string, trackId: string) => void;
   onEditTrack: (track: Track) => void;
+  onFetchMetadata?: (track: Track) => void;
   onDeleteTrack: (trackId: string) => void;
 }
 
@@ -43,6 +45,7 @@ export const SongDeckView: React.FC<SongDeckViewProps> = ({
   onToggleFavorite,
   onAddToPlaylist,
   onEditTrack,
+  onFetchMetadata,
   onDeleteTrack,
 }) => {
   const [deckIndex, setDeckIndex] = useState(0);
@@ -356,6 +359,19 @@ export const SongDeckView: React.FC<SongDeckViewProps> = ({
                                   <Edit3 className="w-4 h-4 text-zinc-500 dark:text-zinc-400" />
                                   <span>Edit Track Info</span>
                                 </button>
+                                {onFetchMetadata && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setMenuOpen(false);
+                                      onFetchMetadata(trk);
+                                    }}
+                                    className="w-full min-h-[40px] px-3 rounded-lg text-left text-xs font-medium text-zinc-700 dark:text-zinc-200 hover:bg-black/[0.05] dark:hover:bg-white/[0.07] flex items-center gap-2.5"
+                                  >
+                                    <Sparkles className="w-4 h-4 text-[var(--accent-primary)]" />
+                                    <span>Fetch Metadata & Art</span>
+                                  </button>
+                                )}
 
                                 {playlists.some((pl) => !pl.isSmart) && (
                                   <div className="pt-1 mt-1 border-t border-zinc-200 dark:border-white/[0.08]">
