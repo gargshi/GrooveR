@@ -171,6 +171,10 @@ export default function App() {
   tracksRef.current = tracks;
   const queueIdsRef = useRef<string[]>(queueIds);
   queueIdsRef.current = queueIds;
+  const currentQueueIndexRef = useRef<number>(currentQueueIndex);
+  currentQueueIndexRef.current = currentQueueIndex;
+  const scanFolderNameRef = useRef<string | null>(settings.scanFolderName);
+  scanFolderNameRef.current = settings.scanFolderName;
   const isImportingRef = useRef(false);
   const scanFolderHandleRef = useRef<DirectoryHandleLike | null>(null);
   const nativeFolderUriRef = useRef<string | null>(null);
@@ -902,40 +906,172 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [handleTogglePlay]);
 
-  // File Import Pipeline (with optional deduplication for folder scans & auto-scans)
+  const pruneRemovedTracksFromVault = useCallback(
+    async (removedTracks: Track[]) => {
+      if (removedTracks.length === 0) return;
+      const removedIds = new Set(removedTracks.map((t) => t.id));
+
+      await Promise.all(removedTracks.map((t) => deleteTrackWithAudio(t.id)));
+
+      setPlaylists((prev) =>
+        prev.map((pl) =>
+          pl.trackIds.some((id) => removedIds.has(id))
+            ? {
+                ...pl,
+                trackIds: pl.trackIds.filter((id) => !removedIds.has(id)),
+                updatedAt: Date.now(),
+              }
+            : pl
+        )
+      );
+
+      const prevQueue = queueIdsRef.current;
+      const prevIdx = currentQueueIndexRef.current;
+      const activeId = prevIdx >= 0 && prevIdx < prevQueue.length ? prevQueue[prevIdx] : null;
+      const nextQueue = prevQueue.filter((id) => !removedIds.has(id));
+      queueIdsRef.current = nextQueue;
+      setQueueIds(nextQueue);
+
+      if (activeId && removedIds.has(activeId)) {
+        engine.pause();
+        setIsPlaying(false);
+        setCurrentTime(0);
+        setDuration(0);
+        currentQueueIndexRef.current = -1;
+        setCurrentQueueIndex(-1);
+        updateSettings((prev) =>
+          prev.lastTrackId && removedIds.has(prev.lastTrackId)
+            ? { ...prev, lastTrackId: undefined }
+            : prev
+        );
+      } else if (activeId) {
+        const nextIdx = nextQueue.indexOf(activeId);
+        currentQueueIndexRef.current = nextIdx;
+        setCurrentQueueIndex(nextIdx);
+      }
+
+      for (const id of removedIds) {
+        shufflePlayedIdsRef.current.delete(id);
+      }
+      const oldHistory = shuffleHistoryIdsRef.current;
+      const oldPos = shuffleHistoryPosRef.current;
+      let nextPos = -1;
+      const nextHistory: string[] = [];
+      for (let i = 0; i < oldHistory.length; i++) {
+        const id = oldHistory[i];
+        if (!removedIds.has(id)) {
+          nextHistory.push(id);
+          if (i <= oldPos) {
+            nextPos = nextHistory.length - 1;
+          }
+        }
+      }
+      shuffleHistoryIdsRef.current = nextHistory;
+      shuffleHistoryPosRef.current = nextPos;
+    },
+    [engine, updateSettings]
+  );
+
+  // File Import Pipeline (with optional deduplication and deleted-file sync for folder scans)
   const processImportedFiles = useCallback(
     async (
       fileList: FileList | File[],
-      options?: { deduplicate?: boolean; folderName?: string; silentIfNoNew?: boolean }
+      options?: {
+        deduplicate?: boolean;
+        folderName?: string;
+        silentIfNoNew?: boolean;
+        sourceFolderKey?: string;
+        importSource?: 'folder' | 'manual';
+        syncRemoved?: boolean;
+        allowLegacySync?: boolean;
+      }
     ): Promise<number> => {
       const audioFiles = Array.from(fileList).filter(
         (f) => f.type.startsWith('audio/') || AUDIO_EXT_REGEX.test(f.name)
       );
-      if (audioFiles.length === 0) {
+      const shouldSyncRemoved = Boolean(options?.syncRemoved && options?.sourceFolderKey);
+
+      if (audioFiles.length === 0 && !shouldSyncRemoved) {
         if (!options?.silentIfNoNew) {
           showToast('No supported audio files found (MP3, FLAC, M4A, WAV, OGG)');
         }
         return 0;
       }
 
+      const folderKey = options?.sourceFolderKey;
+      const importSource = options?.importSource ?? (folderKey ? 'folder' : 'manual');
+      const syncLegacy = Boolean(
+        shouldSyncRemoved &&
+          folderKey &&
+          options?.allowLegacySync &&
+          !tracksRef.current.some((t) => t.sourceFolder === folderKey)
+      );
+
+      const presentKeys = new Set<string>();
+      for (const f of audioFiles) {
+        presentKeys.add(`${f.name.toLowerCase()}::${f.size}`);
+      }
+
+      const removedTracks: Track[] = [];
+      const legacyTracksToStamp: Track[] = [];
+      if (shouldSyncRemoved && folderKey) {
+        for (const t of tracksRef.current) {
+          const belongsToFolder =
+            t.sourceFolder === folderKey ||
+            (syncLegacy && !t.importSource && !t.sourceFolder);
+          if (!belongsToFolder) continue;
+
+          const key = `${t.fileName.toLowerCase()}::${t.fileSize}`;
+          if (!presentKeys.has(key)) {
+            removedTracks.push(t);
+          } else if (!t.importSource || !t.sourceFolder) {
+            legacyTracksToStamp.push({
+              ...t,
+              importSource: 'folder',
+              sourceFolder: folderKey,
+            });
+          }
+        }
+      }
+
+      const removedIds = new Set(removedTracks.map((t) => t.id));
       let filesToImport = audioFiles;
       if (options?.deduplicate) {
         const existingKeys = new Set(
-          tracksRef.current.map((t) => `${t.fileName.toLowerCase()}::${t.fileSize}`)
+          tracksRef.current
+            .filter((t) => !removedIds.has(t.id))
+            .map((t) => `${t.fileName.toLowerCase()}::${t.fileSize}`)
         );
-        filesToImport = audioFiles.filter(
-          (f) => !existingKeys.has(`${f.name.toLowerCase()}::${f.size}`)
-        );
-        if (filesToImport.length === 0) {
-          if (!options?.silentIfNoNew) {
+        const seenBatch = new Set<string>();
+        filesToImport = audioFiles.filter((f) => {
+          const key = `${f.name.toLowerCase()}::${f.size}`;
+          if (existingKeys.has(key) || seenBatch.has(key)) return false;
+          seenBatch.add(key);
+          return true;
+        });
+      }
+
+      if (
+        filesToImport.length === 0 &&
+        removedTracks.length === 0 &&
+        legacyTracksToStamp.length === 0
+      ) {
+        if (!options?.silentIfNoNew) {
+          if (audioFiles.length === 0) {
+            showToast(
+              options?.folderName
+                ? `No supported audio files found in "${options.folderName}"`
+                : 'No supported audio files found (MP3, FLAC, M4A, WAV, OGG)'
+            );
+          } else {
             showToast(
               options?.folderName
                 ? `All ${audioFiles.length} tracks in "${options.folderName}" are already in your vault`
                 : 'All tracks in folder are already in your vault'
             );
           }
-          return 0;
         }
+        return 0;
       }
 
       isImportingRef.current = true;
@@ -945,24 +1081,62 @@ export default function App() {
         for (let i = 0; i < filesToImport.length; i++) {
           const file = filesToImport[i];
           setImportProgressText(`Indexing ${i + 1} of ${filesToImport.length}: ${file.name}`);
-          const { track, blob } = await parseAudioFileToTrack(file);
+          const { track: parsedTrack, blob } = await parseAudioFileToTrack(file);
+          const track: Track = {
+            ...parsedTrack,
+            importSource,
+            ...(folderKey ? { sourceFolder: folderKey } : {}),
+          };
           await saveTrackWithAudio(track, blob);
           addedTracks.push(track);
         }
 
-        const nextTracks = [...addedTracks, ...tracksRef.current];
+        if (removedTracks.length > 0) {
+          await pruneRemovedTracksFromVault(removedTracks);
+        }
+        if (legacyTracksToStamp.length > 0) {
+          await Promise.all(legacyTracksToStamp.map((t) => updateTrackRecord(t)));
+        }
+
+        const stampedMap = new Map(legacyTracksToStamp.map((t) => [t.id, t]));
+        const survivingTracks = tracksRef.current
+          .filter((t) => !removedIds.has(t.id))
+          .map((t) => stampedMap.get(t.id) ?? t);
+        const nextTracks = [...addedTracks, ...survivingTracks];
         tracksRef.current = nextTracks;
         setTracks(nextTracks);
         await refreshStorageStats(nextTracks);
         if (queueIdsRef.current.length === 0 && addedTracks.length > 0) {
-          setQueueIds(nextTracks.map((t) => t.id));
+          const nextQueue = nextTracks.map((t) => t.id);
+          queueIdsRef.current = nextQueue;
+          setQueueIds(nextQueue);
         }
-        const suffix = options?.folderName ? ` from "${options.folderName}"` : ' to offline vault';
-        showToast(
-          `Saved ${addedTracks.length} ${options?.deduplicate ? 'new ' : ''}${
-            addedTracks.length === 1 ? 'track' : 'tracks'
-          }${suffix}`
-        );
+
+        const folderLabel = options?.folderName ? `"${options.folderName}"` : 'folder';
+        if (addedTracks.length > 0 && removedTracks.length > 0) {
+          showToast(
+            `Synced ${folderLabel}: +${addedTracks.length} added, -${removedTracks.length} removed`
+          );
+        } else if (addedTracks.length > 0) {
+          const suffix = options?.folderName ? ` from "${options.folderName}"` : ' to offline vault';
+          showToast(
+            `Saved ${addedTracks.length} ${options?.deduplicate ? 'new ' : ''}${
+              addedTracks.length === 1 ? 'track' : 'tracks'
+            }${suffix}`
+          );
+        } else if (removedTracks.length > 0) {
+          showToast(
+            `Removed ${removedTracks.length} deleted ${
+              removedTracks.length === 1 ? 'track' : 'tracks'
+            } from ${folderLabel}`
+          );
+        } else if (!options?.silentIfNoNew) {
+          showToast(
+            options?.folderName
+              ? `All ${audioFiles.length} tracks in "${options.folderName}" are already in your vault`
+              : 'All tracks in folder are already in your vault'
+          );
+        }
         return addedTracks.length;
       } finally {
         isImportingRef.current = false;
@@ -970,11 +1144,16 @@ export default function App() {
         setImportProgressText(null);
       }
     },
-    [refreshStorageStats, showToast]
+    [pruneRemovedTracksFromVault, refreshStorageStats, showToast]
   );
 
   const scanNativeFolder = useCallback(
-    async (uri: string, folderNameHint?: string | null, isAuto = false) => {
+    async (
+      uri: string,
+      folderNameHint?: string | null,
+      isAuto = false,
+      allowLegacySync = true
+    ) => {
       const nativePlugin = getNativeFolderScannerPlugin();
       if (!nativePlugin || isImportingRef.current) return;
 
@@ -983,14 +1162,74 @@ export default function App() {
       try {
         const listed = await nativePlugin.listAudioFiles({ uri });
         const folderName = listed.folderName || folderNameHint || 'Music Folder';
-        const existingKeys = new Set(
-          tracksRef.current.map((t) => `${t.fileName.toLowerCase()}::${t.fileSize}`)
-        );
-        const newEntries = (listed.files || []).filter(
-          (f) => !existingKeys.has(`${f.name.toLowerCase()}::${f.size}`)
-        );
+        const folderKey = `native:${uri}`;
+        const listedFiles = listed.files || [];
 
-        if (newEntries.length === 0) {
+        const presentKeys = new Set<string>();
+        const presentZeroSizeNames = new Set<string>();
+        for (const f of listedFiles) {
+          if (f.size > 0) {
+            presentKeys.add(`${f.name.toLowerCase()}::${f.size}`);
+          } else {
+            presentZeroSizeNames.add(f.name.toLowerCase());
+          }
+        }
+
+        const syncLegacy =
+          allowLegacySync && !tracksRef.current.some((t) => t.sourceFolder === folderKey);
+
+        const removedTracks: Track[] = [];
+        const legacyTracksToStamp: Track[] = [];
+        for (const t of tracksRef.current) {
+          const belongsToFolder =
+            t.sourceFolder === folderKey ||
+            (syncLegacy && !t.importSource && !t.sourceFolder);
+          if (!belongsToFolder) continue;
+
+          const key = `${t.fileName.toLowerCase()}::${t.fileSize}`;
+          const isStillPresent =
+            presentKeys.has(key) || presentZeroSizeNames.has(t.fileName.toLowerCase());
+          if (!isStillPresent) {
+            removedTracks.push(t);
+          } else if (!t.importSource || !t.sourceFolder) {
+            legacyTracksToStamp.push({
+              ...t,
+              importSource: 'folder',
+              sourceFolder: folderKey,
+            });
+          }
+        }
+
+        const removedIds = new Set(removedTracks.map((t) => t.id));
+        const existingKeys = new Set(
+          tracksRef.current
+            .filter((t) => !removedIds.has(t.id))
+            .map((t) => `${t.fileName.toLowerCase()}::${t.fileSize}`)
+        );
+        const existingZeroSizeNames = new Set(
+          tracksRef.current
+            .filter((t) => !removedIds.has(t.id) && t.fileSize === 0)
+            .map((t) => t.fileName.toLowerCase())
+        );
+        const seenListedKeys = new Set<string>();
+        const newEntries = listedFiles.filter((f) => {
+          const lower = f.name.toLowerCase();
+          const key = `${lower}::${f.size}`;
+          if (seenListedKeys.has(key)) return false;
+          if (f.size > 0) {
+            if (existingKeys.has(key)) return false;
+          } else if (existingZeroSizeNames.has(lower)) {
+            return false;
+          }
+          seenListedKeys.add(key);
+          return true;
+        });
+
+        if (
+          newEntries.length === 0 &&
+          removedTracks.length === 0 &&
+          legacyTracksToStamp.length === 0
+        ) {
           updateSettings((prev) => ({
             ...prev,
             scanFolderName: folderName,
@@ -998,8 +1237,8 @@ export default function App() {
           }));
           if (!isAuto) {
             showToast(
-              listed.files?.length
-                ? `All ${listed.files.length} tracks in "${folderName}" are already in your vault`
+              listedFiles.length
+                ? `All ${listedFiles.length} tracks in "${folderName}" are already in your vault`
                 : `No supported audio files found in "${folderName}"`
             );
           }
@@ -1012,28 +1251,64 @@ export default function App() {
           setImportProgressText(`Indexing ${i + 1} of ${newEntries.length}: ${entry.name}`);
           const data = await nativePlugin.readAudioFile({ uri: entry.uri });
           const file = base64ToFile(data.base64, entry.name, entry.mimeType);
-          const { track, blob } = await parseAudioFileToTrack(file);
+          const { track: parsedTrack, blob } = await parseAudioFileToTrack(file);
+          const track: Track = {
+            ...parsedTrack,
+            importSource: 'folder',
+            sourceFolder: folderKey,
+          };
           await saveTrackWithAudio(track, blob);
           addedTracks.push(track);
         }
 
-        const nextTracks = [...addedTracks, ...tracksRef.current];
+        if (removedTracks.length > 0) {
+          await pruneRemovedTracksFromVault(removedTracks);
+        }
+        if (legacyTracksToStamp.length > 0) {
+          await Promise.all(legacyTracksToStamp.map((t) => updateTrackRecord(t)));
+        }
+
+        const stampedMap = new Map(legacyTracksToStamp.map((t) => [t.id, t]));
+        const survivingTracks = tracksRef.current
+          .filter((t) => !removedIds.has(t.id))
+          .map((t) => stampedMap.get(t.id) ?? t);
+        const nextTracks = [...addedTracks, ...survivingTracks];
         tracksRef.current = nextTracks;
         setTracks(nextTracks);
         await refreshStorageStats(nextTracks);
         if (queueIdsRef.current.length === 0 && addedTracks.length > 0) {
-          setQueueIds(nextTracks.map((t) => t.id));
+          const nextQueue = nextTracks.map((t) => t.id);
+          queueIdsRef.current = nextQueue;
+          setQueueIds(nextQueue);
         }
         updateSettings((prev) => ({
           ...prev,
           scanFolderName: folderName,
           lastScanAt: Date.now(),
         }));
-        showToast(
-          `Saved ${addedTracks.length} new ${
-            addedTracks.length === 1 ? 'track' : 'tracks'
-          } from "${folderName}"`
-        );
+        if (addedTracks.length > 0 && removedTracks.length > 0) {
+          showToast(
+            `Synced "${folderName}": +${addedTracks.length} added, -${removedTracks.length} removed`
+          );
+        } else if (addedTracks.length > 0) {
+          showToast(
+            `Saved ${addedTracks.length} new ${
+              addedTracks.length === 1 ? 'track' : 'tracks'
+            } from "${folderName}"`
+          );
+        } else if (removedTracks.length > 0) {
+          showToast(
+            `Removed ${removedTracks.length} deleted ${
+              removedTracks.length === 1 ? 'track' : 'tracks'
+            } from "${folderName}"`
+          );
+        } else if (!isAuto) {
+          showToast(
+            listedFiles.length
+              ? `All ${listedFiles.length} tracks in "${folderName}" are already in your vault`
+              : `No supported audio files found in "${folderName}"`
+          );
+        }
       } catch {
         if (!isAuto) {
           showToast('Unable to read folder — tap Change Folder to re-select');
@@ -1044,7 +1319,7 @@ export default function App() {
         setImportProgressText(null);
       }
     },
-    [refreshStorageStats, showToast, updateSettings]
+    [pruneRemovedTracksFromVault, refreshStorageStats, showToast, updateSettings]
   );
 
   const handleSelectScanFolder = useCallback(() => {
@@ -1052,16 +1327,19 @@ export default function App() {
     if (nativePlugin) {
       void (async () => {
         try {
+          const prevFolderName = scanFolderNameRef.current;
           const picked = await nativePlugin.pickFolder();
           if (!picked?.uri) return;
+          const nextFolderName = picked.folderName || 'Music Folder';
+          const allowLegacySync = !prevFolderName || prevFolderName === nextFolderName;
           nativeFolderUriRef.current = picked.uri;
           scanFolderHandleRef.current = null;
           fallbackFolderFilesRef.current = null;
           updateSettings((prev) => ({
             ...prev,
-            scanFolderName: picked.folderName || 'Music Folder',
+            scanFolderName: nextFolderName,
           }));
-          await scanNativeFolder(picked.uri, picked.folderName, false);
+          await scanNativeFolder(picked.uri, picked.folderName, false, allowLegacySync);
         } catch {
           // User cancelled native folder picker
         }
@@ -1081,7 +1359,9 @@ export default function App() {
     if (canUseDirectoryPicker) {
       void (async () => {
         try {
+          const prevFolderName = scanFolderNameRef.current;
           const dirHandle = await picker({ mode: 'read' });
+          const allowLegacySync = !prevFolderName || prevFolderName === dirHandle.name;
           scanFolderHandleRef.current = dirHandle;
           fallbackFolderFilesRef.current = null;
           await saveScanFolderHandle(dirHandle);
@@ -1093,6 +1373,10 @@ export default function App() {
           await processImportedFiles(files, {
             deduplicate: true,
             folderName: dirHandle.name,
+            sourceFolderKey: `dir:${dirHandle.name}`,
+            importSource: 'folder',
+            syncRemoved: true,
+            allowLegacySync,
           });
           updateSettings((prev) => ({
             ...prev,
@@ -1128,7 +1412,8 @@ export default function App() {
         void scanNativeFolder(
           nativeFolderUriRef.current,
           settings.scanFolderName,
-          isAuto
+          isAuto,
+          true
         );
         return;
       }
@@ -1166,6 +1451,10 @@ export default function App() {
             deduplicate: true,
             folderName: handle.name,
             silentIfNoNew: isAuto,
+            sourceFolderKey: `dir:${handle.name}`,
+            importSource: 'folder',
+            syncRemoved: true,
+            allowLegacySync: true,
           });
           updateSettings((prev) => ({
             ...prev,
@@ -1178,10 +1467,13 @@ export default function App() {
 
       if (fallbackFolderFilesRef.current && fallbackFolderFilesRef.current.length > 0) {
         void (async () => {
+          const folderLabel = settings.scanFolderName ?? undefined;
           await processImportedFiles(fallbackFolderFilesRef.current!, {
             deduplicate: true,
-            folderName: settings.scanFolderName ?? undefined,
+            folderName: folderLabel,
             silentIfNoNew: isAuto,
+            ...(folderLabel ? { sourceFolderKey: `dir:${folderLabel}` } : {}),
+            importSource: 'folder',
           });
           updateSettings((prev) => ({ ...prev, lastScanAt: Date.now() }));
         })();
@@ -1224,6 +1516,16 @@ export default function App() {
 
   const handleScanFolderNowRef = useRef(handleScanFolderNow);
   handleScanFolderNowRef.current = handleScanFolderNow;
+
+  const startupScanRanRef = useRef(false);
+
+  useEffect(() => {
+    if (!isHydrated || startupScanRanRef.current) return;
+    startupScanRanRef.current = true;
+    if (!settings.scanOnStartup) return;
+    if (!nativeFolderUriRef.current && !scanFolderHandleRef.current) return;
+    void handleScanFolderNowRef.current(true);
+  }, [isHydrated, settings.scanOnStartup]);
 
   useEffect(() => {
     if (!isHydrated || settings.autoScanIntervalMinutes <= 0 || !settings.scanFolderName) {
@@ -1317,20 +1619,17 @@ export default function App() {
 
   const handleDeleteTrack = useCallback(
     async (trackId: string) => {
-      await deleteTrackWithAudio(trackId);
-      const nextTracks = tracks.filter((t) => t.id !== trackId);
-      setTracks(nextTracks);
-      setPlaylists((prev) =>
-        prev.map((pl) => ({
-          ...pl,
-          trackIds: pl.trackIds.filter((id) => id !== trackId),
-        }))
+      const target = tracksRef.current.find((t) => t.id === trackId);
+      await pruneRemovedTracksFromVault(
+        target ? [target] : ([{ id: trackId } as Track])
       );
-      setQueueIds((prev) => prev.filter((id) => id !== trackId));
+      const nextTracks = tracksRef.current.filter((t) => t.id !== trackId);
+      tracksRef.current = nextTracks;
+      setTracks(nextTracks);
       await refreshStorageStats(nextTracks);
       showToast('Removed track from offline vault');
     },
-    [tracks, refreshStorageStats, showToast]
+    [pruneRemovedTracksFromVault, refreshStorageStats, showToast]
   );
 
   const handleCreateOrRenamePlaylist = useCallback(
@@ -1517,7 +1816,7 @@ export default function App() {
       e.preventDefault();
       setIsDraggingFiles(false);
       if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
-        void processImportedFiles(e.dataTransfer.files);
+        void processImportedFiles(e.dataTransfer.files, { importSource: 'manual' });
       }
     },
     [processImportedFiles]
@@ -1565,9 +1864,11 @@ export default function App() {
               void processImportedFiles(files, {
                 deduplicate: true,
                 folderName: folderLabel,
+                sourceFolderKey: `dir:${folderLabel}`,
+                importSource: 'folder',
               });
             } else {
-              void processImportedFiles(files);
+              void processImportedFiles(files, { importSource: 'manual' });
             }
           }
           e.target.value = '';
@@ -1584,6 +1885,8 @@ export default function App() {
             const files = Array.from(e.target.files);
             const firstRel = (files[0] as File & { webkitRelativePath?: string }).webkitRelativePath;
             const folderName = firstRel?.split('/')[0]?.trim() || 'Music Folder';
+            const prevFolderName = scanFolderNameRef.current;
+            const allowLegacySync = !prevFolderName || prevFolderName === folderName;
             fallbackFolderFilesRef.current = files;
             scanFolderHandleRef.current = null;
             updateSettings((prev) => ({
@@ -1594,6 +1897,10 @@ export default function App() {
             void processImportedFiles(files, {
               deduplicate: true,
               folderName,
+              sourceFolderKey: `dir:${folderName}`,
+              importSource: 'folder',
+              syncRemoved: true,
+              allowLegacySync,
             });
           }
           e.target.value = '';
@@ -1653,9 +1960,13 @@ export default function App() {
               scanFolderName={settings.scanFolderName}
               lastScanAt={settings.lastScanAt}
               autoScanIntervalMinutes={settings.autoScanIntervalMinutes}
+              scanOnStartup={settings.scanOnStartup}
               onScanNow={() => void handleScanFolderNow(false)}
               onChangeAutoScanInterval={(interval: AutoScanInterval) =>
                 updateSettings((prev) => ({ ...prev, autoScanIntervalMinutes: interval }))
+              }
+              onToggleScanOnStartup={(enabled: boolean) =>
+                updateSettings((prev) => ({ ...prev, scanOnStartup: enabled }))
               }
               onClearScanFolder={handleClearScanFolder}
               onPlayTrackList={handlePlayTrackList}

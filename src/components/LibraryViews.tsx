@@ -130,8 +130,10 @@ interface LibraryViewsProps {
   scanFolderName: string | null;
   lastScanAt: number | null;
   autoScanIntervalMinutes: AutoScanInterval;
+  scanOnStartup: boolean;
   onScanNow: () => void;
   onChangeAutoScanInterval: (interval: AutoScanInterval) => void;
+  onToggleScanOnStartup: (enabled: boolean) => void;
   onClearScanFolder: () => void;
   onPlayTrackList: (list: Track[], startIndex: number) => void;
   onShuffleTrackList: (list: Track[]) => void;
@@ -190,8 +192,10 @@ export const LibraryViews: React.FC<LibraryViewsProps> = ({
   scanFolderName,
   lastScanAt,
   autoScanIntervalMinutes,
+  scanOnStartup,
   onScanNow,
   onChangeAutoScanInterval,
+  onToggleScanOnStartup,
   onClearScanFolder,
   onPlayTrackList,
   onShuffleTrackList,
@@ -2316,6 +2320,37 @@ export const LibraryViews: React.FC<LibraryViewsProps> = ({
                 <option value={60} className="bg-white dark:bg-[#111318]">Every 1 hour</option>
                 <option value={360} className="bg-white dark:bg-[#111318]">Every 6 hours</option>
               </select>
+            </div>
+
+            <div className="pt-3 border-t border-zinc-200 dark:border-white/[0.08] flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <Zap className="w-4 h-4 text-zinc-500 dark:text-zinc-400 shrink-0" />
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold text-zinc-900 dark:text-white">
+                    Scan on App Startup
+                  </p>
+                  <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                    Automatically scan the linked folder once whenever GrooveR starts
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                role="switch"
+                aria-checked={scanOnStartup}
+                onClick={() => onToggleScanOnStartup(!scanOnStartup)}
+                className={`relative w-12 h-7 rounded-full transition-colors shrink-0 ${
+                  scanOnStartup ? 'bg-[var(--accent-primary)]' : 'bg-zinc-300 dark:bg-white/15'
+                }`}
+                aria-label="Toggle scan folder on app startup"
+              >
+                <span
+                  className={`block w-5 h-5 rounded-full bg-white shadow transition-transform ${
+                    scanOnStartup ? 'translate-x-6' : 'translate-x-1'
+                  }`}
+                />
+              </button>
             </div>
           </div>
 

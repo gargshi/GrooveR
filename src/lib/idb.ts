@@ -38,6 +38,7 @@ export const DEFAULT_SETTINGS: PersistedSettings = {
   buttonColorScheme: 'blue',
   swipeSpeed: 'elegant',
   autoScanIntervalMinutes: 0,
+  scanOnStartup: true,
   scanFolderName: null,
   lastScanAt: null,
   eq: DEFAULT_EQ,
@@ -271,6 +272,10 @@ export async function loadSettings(): Promise<PersistedSettings> {
     typeof stored.lastScanAt === 'number' && Number.isFinite(stored.lastScanAt)
       ? stored.lastScanAt
       : null;
+  const scanOnStartup =
+    typeof stored.scanOnStartup === 'boolean'
+      ? stored.scanOnStartup
+      : DEFAULT_SETTINGS.scanOnStartup;
   return {
     ...DEFAULT_SETTINGS,
     ...stored,
@@ -278,6 +283,7 @@ export async function loadSettings(): Promise<PersistedSettings> {
     buttonColorScheme,
     swipeSpeed,
     autoScanIntervalMinutes,
+    scanOnStartup,
     scanFolderName,
     lastScanAt,
     playbackRate:

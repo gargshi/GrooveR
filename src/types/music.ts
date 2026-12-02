@@ -31,6 +31,8 @@ export interface Track {
   addedAt: number;
   lastPlayedAt?: number;
   isSample?: boolean;
+  importSource?: 'folder' | 'manual';
+  sourceFolder?: string;
 }
 
 export interface TrackMetadataUpdate {
@@ -128,6 +130,7 @@ export interface PersistedSettings {
   buttonColorScheme: ButtonColorScheme;
   swipeSpeed: SwipeSpeedOption;
   autoScanIntervalMinutes: AutoScanInterval;
+  scanOnStartup: boolean;
   scanFolderName: string | null;
   lastScanAt: number | null;
   eq: EqSettings;
