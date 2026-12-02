@@ -5,9 +5,7 @@ import {
   Check,
   ChevronDown,
   Clock,
-  Copy,
   Download,
-  ExternalLink,
   Folder,
   FolderPlus,
   Gauge,
@@ -20,7 +18,6 @@ import {
   List,
   ListMusic,
   Maximize2,
-  MessageSquare,
   Mic2,
   Monitor,
   Moon,
@@ -38,7 +35,6 @@ import {
   SlidersHorizontal,
   Smartphone,
   Sparkles,
-  Star,
   Sun,
   Trash2,
   Type,
@@ -246,32 +242,6 @@ export const LibraryViews: React.FC<LibraryViewsProps> = ({
   const [selectedArtistName, setSelectedArtistName] = useState<string | null>(null);
   const [selectedSmartMix, setSelectedSmartMix] = useState<'recent' | 'most-played' | 'favorites' | null>(null);
   const [confirmClear, setConfirmClear] = useState(false);
-
-  // Info / Play Store Review state (persisted locally on device)
-  const [appRating, setAppRating] = useState<number>(() => {
-    try {
-      const saved = window.localStorage.getItem('groover_user_rating');
-      const parsed = saved ? Number(saved) : 0;
-      return Number.isInteger(parsed) && parsed >= 1 && parsed <= 5 ? parsed : 0;
-    } catch {
-      return 0;
-    }
-  });
-  const [appReviewText, setAppReviewText] = useState<string>(() => {
-    try {
-      return window.localStorage.getItem('groover_user_review') || '';
-    } catch {
-      return '';
-    }
-  });
-  const [selectedReviewTags, setSelectedReviewTags] = useState<string[]>(() => {
-    try {
-      const raw = window.localStorage.getItem('groover_user_review_tags');
-      return raw ? (JSON.parse(raw) as string[]) : [];
-    } catch {
-      return [];
-    }
-  });
   const [infoStatusMsg, setInfoStatusMsg] = useState<string | null>(null);
 
   // Metro Pivot horizontal swipe & quick-jump state
@@ -927,7 +897,7 @@ export const LibraryViews: React.FC<LibraryViewsProps> = ({
                 type="button"
                 onClick={() => onSelectView('info')}
                 className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl bg-black/[0.05] dark:bg-white/[0.05] text-zinc-700 dark:text-zinc-200 hover:text-zinc-900 dark:hover:text-white"
-                aria-label="App info and Play Store rating"
+                aria-label="App info"
               >
                 <Info className="w-4 h-4" />
               </button>
@@ -2909,9 +2879,9 @@ export const LibraryViews: React.FC<LibraryViewsProps> = ({
         </section>
       )}
 
-      {/* INFO / PLAY STORE RELEASE VIEW */}
+      {/* INFO VIEW */}
       {view === 'info' && (
-        <section className="space-y-6" data-no-pivot-swipe="true">
+        <section className="space-y-6">
           <div>
             {!isPivot && (
               <h1 className="font-display text-2xl sm:text-3xl font-bold text-zinc-900 dark:text-white tracking-tight">
@@ -2919,11 +2889,11 @@ export const LibraryViews: React.FC<LibraryViewsProps> = ({
               </h1>
             )}
             <p className={`text-xs sm:text-sm text-zinc-500 dark:text-zinc-400 ${isPivot ? '' : 'mt-1'}`}>
-              App build details, developer credit, release highlights & Play Store feedback
+              App version, developer credit & release highlights
             </p>
           </div>
 
-          {/* Hero App Identity & Play Store Release Card */}
+          {/* Hero App Identity Card */}
           <div
             className={`p-5 sm:p-6 border space-y-5 ${
               isPivot
@@ -2963,19 +2933,17 @@ export const LibraryViews: React.FC<LibraryViewsProps> = ({
                 type="button"
                 onClick={() => {
                   const shareText =
-                    'Listening offline with GrooveR (com.groover.music) — local hi-fi music vault with 5-band EQ & Metro Pivot UI.';
-                  const playUrl = 'https://play.google.com/store/apps/details?id=com.groover.music';
+                    'Listening offline with GrooveR — local hi-fi music vault with 5-band EQ & Metro Pivot UI.';
                   if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
                     void navigator
                       .share({
                         title: 'GrooveR — Offline Music Vault',
                         text: shareText,
-                        url: playUrl,
                       })
                       .catch(() => {});
                   } else if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-                    void navigator.clipboard.writeText(`${shareText} ${playUrl}`).then(() => {
-                      setInfoStatusMsg('Share text & Play Store link copied to clipboard');
+                    void navigator.clipboard.writeText(shareText).then(() => {
+                      setInfoStatusMsg('App summary copied to clipboard');
                     });
                   }
                 }}
@@ -2988,182 +2956,6 @@ export const LibraryViews: React.FC<LibraryViewsProps> = ({
               </button>
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-1">
-              <div
-                className={`p-3.5 bg-zinc-100 dark:bg-[#0D0F14] border border-zinc-200 dark:border-white/[0.06] ${
-                  isPivot ? 'rounded-none' : 'rounded-xl'
-                }`}
-              >
-                <p className="text-[11px] uppercase tracking-wider text-zinc-500 dark:text-zinc-400">Version</p>
-                <p className="text-sm font-bold font-mono-nums text-zinc-900 dark:text-white mt-1">
-                  1.0.0 (Build 11)
-                </p>
-              </div>
-              <div
-                className={`p-3.5 bg-zinc-100 dark:bg-[#0D0F14] border border-zinc-200 dark:border-white/[0.06] ${
-                  isPivot ? 'rounded-none' : 'rounded-xl'
-                }`}
-              >
-                <p className="text-[11px] uppercase tracking-wider text-zinc-500 dark:text-zinc-400">Developer</p>
-                <p className="text-sm font-bold text-zinc-900 dark:text-white mt-1 truncate">
-                  Shivam Garg
-                </p>
-              </div>
-              <div
-                className={`p-3.5 bg-zinc-100 dark:bg-[#0D0F14] border border-zinc-200 dark:border-white/[0.06] ${
-                  isPivot ? 'rounded-none' : 'rounded-xl'
-                }`}
-              >
-                <p className="text-[11px] uppercase tracking-wider text-zinc-500 dark:text-zinc-400">Package ID</p>
-                <p className="text-xs font-semibold font-mono-nums text-zinc-900 dark:text-white mt-1.5 truncate">
-                  com.groover.music
-                </p>
-              </div>
-              <div
-                className={`p-3.5 bg-zinc-100 dark:bg-[#0D0F14] border border-zinc-200 dark:border-white/[0.06] ${
-                  isPivot ? 'rounded-none' : 'rounded-xl'
-                }`}
-              >
-                <p className="text-[11px] uppercase tracking-wider text-zinc-500 dark:text-zinc-400">Release Track</p>
-                <p className="text-sm font-bold text-[var(--accent-soft)] mt-1">
-                  Play Store Ready
-                </p>
-              </div>
-            </div>
-          </div>
-
-          {/* Interactive Rate & Review Card */}
-          <div
-            className={`p-5 sm:p-6 border space-y-4 ${
-              isPivot
-                ? 'rounded-none bg-white dark:bg-black border-zinc-200 dark:border-white/15'
-                : 'rounded-2xl bg-white dark:bg-[#111318] border-zinc-200 dark:border-white/[0.07]'
-            }`}
-          >
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div className="flex items-start gap-2.5">
-                <Star className="w-5 h-5 text-[var(--accent-primary)] mt-0.5 shrink-0" />
-                <div>
-                  <h2 className="text-base font-semibold text-zinc-900 dark:text-white">Rate & Review GrooveR</h2>
-                  <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
-                    Tap stars to rate your listening experience and draft a Play Store review
-                  </p>
-                </div>
-              </div>
-              {appRating > 0 && (
-                <span className="text-xs font-mono-nums font-semibold text-[var(--accent-soft)]">
-                  {appRating}/5 ·{' '}
-                  {
-                    [
-                      '',
-                      'Needs Tuning',
-                      'Warming Up',
-                      'Solid Beat',
-                      'Studio Crisp',
-                      'Pure Hi-Fi Gold',
-                    ][appRating]
-                  }
-                </span>
-              )}
-            </div>
-
-            {/* 5-Star Rating Selector */}
-            <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Star rating">
-              {[1, 2, 3, 4, 5].map((starValue) => {
-                const filled = starValue <= appRating;
-                return (
-                  <button
-                    key={starValue}
-                    type="button"
-                    onClick={() => {
-                      setAppRating(starValue);
-                      try {
-                        window.localStorage.setItem('groover_user_rating', String(starValue));
-                      } catch {
-                        // ignore storage quota errors
-                      }
-                      setInfoStatusMsg(
-                        `Rated ${starValue} ${starValue === 1 ? 'star' : 'stars'} — thank you for listening!`
-                      );
-                    }}
-                    aria-label={`Rate ${starValue} out of 5 stars`}
-                    aria-pressed={filled}
-                    className={`min-h-[46px] min-w-[46px] flex items-center justify-center border transition-colors ${
-                      isPivot ? 'rounded-none' : 'rounded-xl'
-                    } ${
-                      filled
-                        ? 'bg-[var(--accent-tint)] border-[var(--accent-border)] text-[var(--accent-primary)]'
-                        : 'bg-zinc-100 dark:bg-[#0D0F14] border-zinc-200 dark:border-white/[0.08] text-zinc-400 dark:text-zinc-500 hover:text-zinc-700 dark:hover:text-zinc-200'
-                    }`}
-                  >
-                    <Star className={`w-5 h-5 ${filled ? 'fill-current' : ''}`} />
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* Quick Praise Highlights */}
-            <div className="space-y-2">
-              <p className="text-xs font-medium text-zinc-600 dark:text-zinc-400">
-                What stands out most?
-              </p>
-              <div className="flex flex-wrap gap-2">
-                {[
-                  'Metro Pivot Swipes',
-                  'Offline Vault',
-                  '5-Band Equalizer',
-                  'Folder Auto-Scan',
-                  'Clean Dark & Light UI',
-                ].map((tag) => {
-                  const active = selectedReviewTags.includes(tag);
-                  return (
-                    <button
-                      key={tag}
-                      type="button"
-                      onClick={() => {
-                        const next = active
-                          ? selectedReviewTags.filter((t) => t !== tag)
-                          : [...selectedReviewTags, tag];
-                        setSelectedReviewTags(next);
-                        try {
-                          window.localStorage.setItem('groover_user_review_tags', JSON.stringify(next));
-                        } catch {
-                          // ignore
-                        }
-                      }}
-                      className={`min-h-[38px] px-3 text-xs font-medium border transition-colors ${
-                        isPivot ? 'rounded-none' : 'rounded-lg'
-                      } ${
-                        active
-                          ? 'bg-[var(--accent-tint)] border-[var(--accent-border)] text-zinc-900 dark:text-white'
-                          : 'bg-zinc-100 dark:bg-[#0D0F14] border-zinc-200 dark:border-white/[0.08] text-zinc-600 dark:text-zinc-300 hover:border-zinc-300 dark:hover:border-white/20'
-                      }`}
-                    >
-                      {tag}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Review Composer */}
-            <div className="space-y-2">
-              <label htmlFor="groover-review-notes" className="flex items-center gap-2 text-xs font-medium text-zinc-600 dark:text-zinc-400">
-                <MessageSquare className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
-                <span>Your review note (optional)</span>
-              </label>
-              <textarea
-                id="groover-review-notes"
-                rows={3}
-                value={appReviewText}
-                onChange={(e) => setAppReviewText(e.target.value)}
-                placeholder="Share what you love about GrooveR's offline playback, Metro swipe feel, or equalizer..."
-                className={`w-full p-3.5 bg-zinc-100 dark:bg-[#0D0F14] border border-zinc-200 dark:border-white/[0.08] text-sm text-zinc-900 dark:text-white placeholder:text-zinc-500 focus:outline-none focus:border-[var(--accent-primary)] ${
-                  isPivot ? 'rounded-none' : 'rounded-xl'
-                }`}
-              />
-            </div>
-
             {infoStatusMsg && (
               <p className="text-xs font-medium text-[var(--accent-soft)] flex items-center gap-1.5">
                 <Check className="w-4 h-4 shrink-0" />
@@ -3171,63 +2963,27 @@ export const LibraryViews: React.FC<LibraryViewsProps> = ({
               </p>
             )}
 
-            <div className="flex flex-wrap items-center gap-2.5 pt-1">
-              <button
-                type="button"
-                onClick={() => {
-                  try {
-                    window.localStorage.setItem('groover_user_rating', String(appRating || 5));
-                    window.localStorage.setItem('groover_user_review', appReviewText.trim());
-                    window.localStorage.setItem(
-                      'groover_user_review_tags',
-                      JSON.stringify(selectedReviewTags)
-                    );
-                  } catch {
-                    // ignore
-                  }
-                  if (appRating === 0) setAppRating(5);
-                  setInfoStatusMsg('Review saved locally — ready to post on Google Play!');
-                }}
-                className={`min-h-[44px] px-4 bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-[var(--accent-contrast)] text-xs font-semibold inline-flex items-center gap-2 transition-colors ${
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+              <div
+                className={`p-4 bg-zinc-100 dark:bg-[#0D0F14] border border-zinc-200 dark:border-white/[0.06] ${
                   isPivot ? 'rounded-none' : 'rounded-xl'
                 }`}
               >
-                <Check className="w-4 h-4" />
-                <span>Save Review</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  const stars = appRating > 0 ? `${appRating}/5 stars` : '5/5 stars';
-                  const tags = selectedReviewTags.length > 0 ? ` (${selectedReviewTags.join(', ')})` : '';
-                  const note = appReviewText.trim() || 'Clean offline music player with rich EQ and Metro Pivot swipes.';
-                  const full = `GrooveR Review — ${stars}${tags}: ${note}`;
-                  if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-                    void navigator.clipboard.writeText(full).then(() => {
-                      setInfoStatusMsg('Review copied — paste directly into the Google Play listing');
-                    });
-                  }
-                }}
-                className={`min-h-[44px] px-4 bg-zinc-100 dark:bg-white/[0.06] hover:bg-zinc-200 dark:hover:bg-white/[0.1] border border-zinc-200 dark:border-white/[0.08] text-zinc-800 dark:text-zinc-100 text-xs font-medium inline-flex items-center gap-2 transition-colors ${
+                <p className="text-[11px] uppercase tracking-wider text-zinc-500 dark:text-zinc-400">App Version</p>
+                <p className="text-base font-bold font-mono-nums text-zinc-900 dark:text-white mt-1">
+                  1.0.0
+                </p>
+              </div>
+              <div
+                className={`p-4 bg-zinc-100 dark:bg-[#0D0F14] border border-zinc-200 dark:border-white/[0.06] ${
                   isPivot ? 'rounded-none' : 'rounded-xl'
                 }`}
               >
-                <Copy className="w-3.5 h-3.5" />
-                <span>Copy Review</span>
-              </button>
-
-              <a
-                href="https://play.google.com/store/apps/details?id=com.groover.music"
-                target="_blank"
-                rel="noopener noreferrer"
-                className={`min-h-[44px] px-4 bg-zinc-100 dark:bg-white/[0.06] hover:bg-zinc-200 dark:hover:bg-white/[0.1] border border-zinc-200 dark:border-white/[0.08] text-zinc-800 dark:text-zinc-100 text-xs font-medium inline-flex items-center gap-2 transition-colors ${
-                  isPivot ? 'rounded-none' : 'rounded-xl'
-                }`}
-              >
-                <ExternalLink className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
-                <span>Open Google Play Page</span>
-              </a>
+                <p className="text-[11px] uppercase tracking-wider text-zinc-500 dark:text-zinc-400">Developer</p>
+                <p className="text-base font-bold text-zinc-900 dark:text-white mt-1 truncate">
+                  Shivam Garg
+                </p>
+              </div>
             </div>
           </div>
 
@@ -3356,7 +3112,7 @@ export const LibraryViews: React.FC<LibraryViewsProps> = ({
                     ? 'bg-[var(--accent-tint)] text-[var(--accent-primary)]'
                     : 'bg-black/[0.05] dark:bg-white/[0.05] text-zinc-700 dark:text-zinc-200 hover:text-zinc-900 dark:hover:text-white'
                 }`}
-                aria-label="App info and Play Store rating"
+                aria-label="App info"
               >
                 <Info className="w-4 h-4" />
               </button>
