@@ -31,6 +31,7 @@ import {
   updateTrackRecord,
 } from './lib/idb';
 import { parseAudioFileToTrack } from './lib/metadataParser';
+import { base64ToFile, getNativeFolderScannerPlugin } from './lib/nativeFolderScanner';
 import {
   AutoScanInterval,
   ButtonColorScheme,
@@ -61,6 +62,18 @@ interface DirectoryHandleLike {
   getFile?: () => Promise<File>;
   queryPermission?: (descriptor?: { mode?: 'read' | 'readwrite' }) => Promise<'granted' | 'denied' | 'prompt'>;
   requestPermission?: (descriptor?: { mode?: 'read' | 'readwrite' }) => Promise<'granted' | 'denied' | 'prompt'>;
+}
+
+function isCrossOriginOrFramed(): boolean {
+  try {
+    return window.self !== window.top;
+  } catch {
+    return true;
+  }
+}
+
+function isAndroidUserAgent(): boolean {
+  return typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent);
 }
 
 async function collectAudioFilesFromDirectoryHandle(
@@ -160,7 +173,9 @@ export default function App() {
   queueIdsRef.current = queueIds;
   const isImportingRef = useRef(false);
   const scanFolderHandleRef = useRef<DirectoryHandleLike | null>(null);
+  const nativeFolderUriRef = useRef<string | null>(null);
   const fallbackFolderFilesRef = useRef<File[] | null>(null);
+  const pendingAndroidFolderPickRef = useRef(false);
 
   const showToast = useCallback((msg: string) => {
     setToastMessage(msg);
@@ -190,6 +205,21 @@ export default function App() {
         ]);
         if (cancelled) return;
         scanFolderHandleRef.current = loadedFolderHandle;
+
+        const nativePlugin = getNativeFolderScannerPlugin();
+        if (nativePlugin) {
+          try {
+            const savedNative = await nativePlugin.getSavedFolder();
+            if (!cancelled && savedNative?.uri) {
+              nativeFolderUriRef.current = savedNative.uri;
+              if (savedNative.folderName && !loadedSettings.scanFolderName) {
+                loadedSettings.scanFolderName = savedNative.folderName;
+              }
+            }
+          } catch {
+            // Ignore native plugin hydration fallback
+          }
+        }
 
         // Clean up any legacy sample tracks if present
         const legacySamples = loadedTracks.filter((t) => t.isSample);
@@ -922,112 +952,246 @@ export default function App() {
     [refreshStorageStats, showToast]
   );
 
-  const handleSelectScanFolder = useCallback(async () => {
+  const scanNativeFolder = useCallback(
+    async (uri: string, folderNameHint?: string | null, isAuto = false) => {
+      const nativePlugin = getNativeFolderScannerPlugin();
+      if (!nativePlugin || isImportingRef.current) return;
+
+      isImportingRef.current = true;
+      setIsImporting(true);
+      try {
+        const listed = await nativePlugin.listAudioFiles({ uri });
+        const folderName = listed.folderName || folderNameHint || 'Music Folder';
+        const existingKeys = new Set(
+          tracksRef.current.map((t) => `${t.fileName.toLowerCase()}::${t.fileSize}`)
+        );
+        const newEntries = (listed.files || []).filter(
+          (f) => !existingKeys.has(`${f.name.toLowerCase()}::${f.size}`)
+        );
+
+        if (newEntries.length === 0) {
+          updateSettings((prev) => ({
+            ...prev,
+            scanFolderName: folderName,
+            lastScanAt: Date.now(),
+          }));
+          if (!isAuto) {
+            showToast(
+              listed.files?.length
+                ? `All ${listed.files.length} tracks in "${folderName}" are already in your vault`
+                : `No supported audio files found in "${folderName}"`
+            );
+          }
+          return;
+        }
+
+        const addedTracks: Track[] = [];
+        for (let i = 0; i < newEntries.length; i++) {
+          const entry = newEntries[i];
+          setImportProgressText(`Indexing ${i + 1} of ${newEntries.length}: ${entry.name}`);
+          const data = await nativePlugin.readAudioFile({ uri: entry.uri });
+          const file = base64ToFile(data.base64, entry.name, entry.mimeType);
+          const { track, blob } = await parseAudioFileToTrack(file);
+          await saveTrackWithAudio(track, blob);
+          addedTracks.push(track);
+        }
+
+        const nextTracks = [...addedTracks, ...tracksRef.current];
+        tracksRef.current = nextTracks;
+        setTracks(nextTracks);
+        await refreshStorageStats(nextTracks);
+        if (queueIdsRef.current.length === 0 && addedTracks.length > 0) {
+          setQueueIds(nextTracks.map((t) => t.id));
+        }
+        updateSettings((prev) => ({
+          ...prev,
+          scanFolderName: folderName,
+          lastScanAt: Date.now(),
+        }));
+        showToast(
+          `Saved ${addedTracks.length} new ${
+            addedTracks.length === 1 ? 'track' : 'tracks'
+          } from "${folderName}"`
+        );
+      } catch {
+        if (!isAuto) {
+          showToast('Unable to read folder — tap Change Folder to re-select');
+        }
+      } finally {
+        isImportingRef.current = false;
+        setIsImporting(false);
+        setImportProgressText(null);
+      }
+    },
+    [refreshStorageStats, showToast, updateSettings]
+  );
+
+  const handleSelectScanFolder = useCallback(() => {
+    const nativePlugin = getNativeFolderScannerPlugin();
+    if (nativePlugin) {
+      void (async () => {
+        try {
+          const picked = await nativePlugin.pickFolder();
+          if (!picked?.uri) return;
+          nativeFolderUriRef.current = picked.uri;
+          scanFolderHandleRef.current = null;
+          fallbackFolderFilesRef.current = null;
+          updateSettings((prev) => ({
+            ...prev,
+            scanFolderName: picked.folderName || 'Music Folder',
+          }));
+          await scanNativeFolder(picked.uri, picked.folderName, false);
+        } catch {
+          // User cancelled native folder picker
+        }
+      })();
+      return;
+    }
+
     const picker = (
       window as unknown as {
         showDirectoryPicker?: (opts?: { mode?: 'read' | 'readwrite' }) => Promise<DirectoryHandleLike>;
       }
     ).showDirectoryPicker;
 
-    if (typeof picker === 'function') {
-      try {
-        const dirHandle = await picker({ mode: 'read' });
-        scanFolderHandleRef.current = dirHandle;
-        fallbackFolderFilesRef.current = null;
-        await saveScanFolderHandle(dirHandle);
-        updateSettings((prev) => ({
-          ...prev,
-          scanFolderName: dirHandle.name,
-        }));
-        const files = await collectAudioFilesFromDirectoryHandle(dirHandle);
-        await processImportedFiles(files, {
-          deduplicate: true,
-          folderName: dirHandle.name,
-        });
-        updateSettings((prev) => ({
-          ...prev,
-          scanFolderName: dirHandle.name,
-          lastScanAt: Date.now(),
-        }));
-        return;
-      } catch (err) {
-        if (err instanceof DOMException && err.name === 'AbortError') {
-          return;
+    const canUseDirectoryPicker =
+      typeof picker === 'function' && !isCrossOriginOrFramed() && !isAndroidUserAgent();
+
+    if (canUseDirectoryPicker) {
+      void (async () => {
+        try {
+          const dirHandle = await picker({ mode: 'read' });
+          scanFolderHandleRef.current = dirHandle;
+          fallbackFolderFilesRef.current = null;
+          await saveScanFolderHandle(dirHandle);
+          updateSettings((prev) => ({
+            ...prev,
+            scanFolderName: dirHandle.name,
+          }));
+          const files = await collectAudioFilesFromDirectoryHandle(dirHandle);
+          await processImportedFiles(files, {
+            deduplicate: true,
+            folderName: dirHandle.name,
+          });
+          updateSettings((prev) => ({
+            ...prev,
+            scanFolderName: dirHandle.name,
+            lastScanAt: Date.now(),
+          }));
+        } catch (err) {
+          if (err instanceof DOMException && err.name === 'AbortError') {
+            return;
+          }
+          showToast('Use Import Files or try opening in a standalone window');
         }
-        // Fallback to hidden directory input if directory picker fails in restricted contexts
-      }
+      })();
+      return;
     }
+
+    // IMPORTANT: Keep .click() strictly synchronous inside the click event so user activation is preserved
+    if (isAndroidUserAgent()) {
+      pendingAndroidFolderPickRef.current = true;
+      fileInputRef.current?.click();
+      return;
+    }
+
     folderInputRef.current?.click();
-  }, [processImportedFiles, updateSettings]);
+  }, [processImportedFiles, scanNativeFolder, showToast, updateSettings]);
 
   const handleScanFolderNow = useCallback(
-    async (isAuto = false) => {
+    (isAuto = false) => {
       if (isImportingRef.current) return;
 
-      const handle =
-        scanFolderHandleRef.current ?? (await loadScanFolderHandle<DirectoryHandleLike>());
+      const nativePlugin = getNativeFolderScannerPlugin();
+      if (nativePlugin && nativeFolderUriRef.current) {
+        void scanNativeFolder(
+          nativeFolderUriRef.current,
+          settings.scanFolderName,
+          isAuto
+        );
+        return;
+      }
+
+      const handle = scanFolderHandleRef.current;
       if (handle) {
-        scanFolderHandleRef.current = handle;
-        let permission: 'granted' | 'denied' | 'prompt' = 'granted';
-        if (handle.queryPermission) {
-          try {
-            permission = await handle.queryPermission({ mode: 'read' });
-          } catch {
-            permission = 'prompt';
-          }
-        }
-        if (permission !== 'granted') {
-          if (isAuto) return;
-          if (handle.requestPermission) {
+        void (async () => {
+          let permission: 'granted' | 'denied' | 'prompt' = 'granted';
+          if (handle.queryPermission) {
             try {
-              permission = await handle.requestPermission({ mode: 'read' });
+              permission = await handle.queryPermission({ mode: 'read' });
             } catch {
-              permission = 'denied';
+              permission = 'prompt';
             }
           }
-        }
-        if (permission !== 'granted') {
-          if (!isAuto) {
-            showToast('Folder access needed — tap Change Folder to grant read access');
+          if (permission !== 'granted') {
+            if (isAuto) return;
+            if (handle.requestPermission) {
+              try {
+                permission = await handle.requestPermission({ mode: 'read' });
+              } catch {
+                permission = 'denied';
+              }
+            }
           }
-          return;
-        }
+          if (permission !== 'granted') {
+            if (!isAuto) {
+              showToast('Folder access needed — tap Change Folder to grant read access');
+            }
+            return;
+          }
 
-        const files = await collectAudioFilesFromDirectoryHandle(handle);
-        await processImportedFiles(files, {
-          deduplicate: true,
-          folderName: handle.name,
-          silentIfNoNew: isAuto,
-        });
-        updateSettings((prev) => ({
-          ...prev,
-          scanFolderName: handle.name,
-          lastScanAt: Date.now(),
-        }));
+          const files = await collectAudioFilesFromDirectoryHandle(handle);
+          await processImportedFiles(files, {
+            deduplicate: true,
+            folderName: handle.name,
+            silentIfNoNew: isAuto,
+          });
+          updateSettings((prev) => ({
+            ...prev,
+            scanFolderName: handle.name,
+            lastScanAt: Date.now(),
+          }));
+        })();
         return;
       }
 
       if (fallbackFolderFilesRef.current && fallbackFolderFilesRef.current.length > 0) {
-        await processImportedFiles(fallbackFolderFilesRef.current, {
-          deduplicate: true,
-          folderName: settings.scanFolderName ?? undefined,
-          silentIfNoNew: isAuto,
-        });
-        updateSettings((prev) => ({ ...prev, lastScanAt: Date.now() }));
+        void (async () => {
+          await processImportedFiles(fallbackFolderFilesRef.current!, {
+            deduplicate: true,
+            folderName: settings.scanFolderName ?? undefined,
+            silentIfNoNew: isAuto,
+          });
+          updateSettings((prev) => ({ ...prev, lastScanAt: Date.now() }));
+        })();
         return;
       }
 
+      // Synchronous fallback when no persistent handle exists yet so browser file dialog is never blocked
       if (!isAuto) {
-        await handleSelectScanFolder();
+        handleSelectScanFolder();
       }
     },
-    [handleSelectScanFolder, processImportedFiles, settings.scanFolderName, showToast, updateSettings]
+    [
+      handleSelectScanFolder,
+      processImportedFiles,
+      scanNativeFolder,
+      settings.scanFolderName,
+      showToast,
+      updateSettings,
+    ]
   );
 
   const handleClearScanFolder = useCallback(() => {
+    nativeFolderUriRef.current = null;
     scanFolderHandleRef.current = null;
     fallbackFolderFilesRef.current = null;
+    pendingAndroidFolderPickRef.current = false;
     void clearScanFolderHandle();
+    const nativePlugin = getNativeFolderScannerPlugin();
+    if (nativePlugin) {
+      void nativePlugin.clearFolder().catch(() => {});
+    }
     updateSettings((prev) => ({
       ...prev,
       scanFolderName: null,
@@ -1365,7 +1529,26 @@ export default function App() {
         multiple
         className="hidden"
         onChange={(e) => {
-          if (e.target.files?.length) void processImportedFiles(e.target.files);
+          const isFolderFallback = pendingAndroidFolderPickRef.current;
+          pendingAndroidFolderPickRef.current = false;
+          if (e.target.files?.length) {
+            const files = Array.from(e.target.files);
+            if (isFolderFallback) {
+              const folderLabel = settings.scanFolderName || 'Device Audio Selection';
+              fallbackFolderFilesRef.current = files;
+              updateSettings((prev) => ({
+                ...prev,
+                scanFolderName: folderLabel,
+                lastScanAt: Date.now(),
+              }));
+              void processImportedFiles(files, {
+                deduplicate: true,
+                folderName: folderLabel,
+              });
+            } else {
+              void processImportedFiles(files);
+            }
+          }
           e.target.value = '';
         }}
       />

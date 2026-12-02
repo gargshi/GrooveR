@@ -2078,7 +2078,7 @@ export const LibraryViews: React.FC<LibraryViewsProps> = ({
                 Manage local device audio storage, format breakdown, and backups
               </p>
             </div>
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2" data-no-pivot-swipe="true">
               <button
                 type="button"
                 onClick={onImportFiles}
@@ -2230,7 +2230,7 @@ export const LibraryViews: React.FC<LibraryViewsProps> = ({
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <div className="flex flex-wrap items-center gap-2 shrink-0" data-no-pivot-swipe="true">
                 <button
                   type="button"
                   onClick={onImportFolder}
