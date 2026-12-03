@@ -1,5 +1,6 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import { Disc, HardDrive, ListMusic, Music2, Pause, Play, SkipForward } from 'lucide-react';
+import { GrooveAudioEngine } from '../lib/audioEngine';
 import { LibraryView, Track, UiTheme } from '../types/music';
 import { CoverArt } from './CoverArt';
 
@@ -9,7 +10,8 @@ interface MobileBottomNavProps {
   onSelectView: (view: LibraryView) => void;
   currentTrack: Track | null;
   isPlaying: boolean;
-  progressPercent: number;
+  duration: number;
+  audioEngine: GrooveAudioEngine;
   onTogglePlay: () => void;
   onNext: () => void;
   onOpenNowPlaying: () => void;
@@ -32,11 +34,52 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
   onSelectView,
   currentTrack,
   isPlaying,
-  progressPercent,
+  duration,
+  audioEngine,
   onTogglePlay,
   onNext,
   onOpenNowPlaying,
 }) => {
+  const progressBarRef = useRef<HTMLDivElement | null>(null);
+  const trackDuration = currentTrack?.duration || 0;
+  const trackId = currentTrack?.id ?? null;
+
+  useEffect(() => {
+    const audio = audioEngine.element;
+    const syncBar = () => {
+      if (document.hidden || !progressBarRef.current) return;
+      const safeDur =
+        Number.isFinite(audio.duration) && audio.duration > 0
+          ? audio.duration
+          : duration > 0
+          ? duration
+          : trackDuration;
+      const pos = Number.isFinite(audio.currentTime) ? audio.currentTime : 0;
+      const pct = safeDur > 0 ? Math.max(0, Math.min(100, (pos / safeDur) * 100)) : 0;
+      progressBarRef.current.style.width = `${pct}%`;
+    };
+
+    syncBar();
+
+    const onVisibilityChange = () => {
+      if (!document.hidden) syncBar();
+    };
+
+    audio.addEventListener('timeupdate', syncBar);
+    audio.addEventListener('seeked', syncBar);
+    audio.addEventListener('loadedmetadata', syncBar);
+    audio.addEventListener('durationchange', syncBar);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+
+    return () => {
+      audio.removeEventListener('timeupdate', syncBar);
+      audio.removeEventListener('seeked', syncBar);
+      audio.removeEventListener('loadedmetadata', syncBar);
+      audio.removeEventListener('durationchange', syncBar);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }, [audioEngine, duration, trackDuration, trackId]);
+
   const isPivot = uiTheme === 'pivot';
   if (isPivot && !currentTrack) return null;
 
@@ -54,8 +97,9 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
           {/* Hairline seek indicator */}
           <div className="absolute top-0 left-0 right-0 h-[2px] bg-zinc-200 dark:bg-white/10">
             <div
+              ref={progressBarRef}
               className="h-full bg-[var(--accent-primary)] transition-[width] duration-150 ease-linear"
-              style={{ width: `${Math.max(0, Math.min(100, progressPercent))}%` }}
+              style={{ width: '0%' }}
             />
           </div>
 

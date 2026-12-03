@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Heart,
   ListMusic,
@@ -15,6 +15,7 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
+import { GrooveAudioEngine } from '../lib/audioEngine';
 import { formatDuration } from '../lib/formatters';
 import { RepeatMode, Track, UiTheme } from '../types/music';
 import { CoverArt } from './CoverArt';
@@ -23,8 +24,8 @@ interface PlayerBarProps {
   uiTheme?: UiTheme;
   currentTrack: Track | null;
   isPlaying: boolean;
-  currentTime: number;
   duration: number;
+  audioEngine: GrooveAudioEngine;
   volume: number;
   isMuted: boolean;
   shuffle: boolean;
@@ -49,8 +50,8 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
   uiTheme = 'groover',
   currentTrack,
   isPlaying,
-  currentTime,
   duration,
+  audioEngine,
   volume,
   isMuted,
   shuffle,
@@ -70,6 +71,53 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
   onOpenEq,
   onCycleSleepTimer,
 }) => {
+  const [currentTime, setCurrentTime] = useState(0);
+  const trackId = currentTrack?.id ?? null;
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const mq =
+      typeof window.matchMedia === 'function'
+        ? window.matchMedia('(min-width: 1024px)')
+        : null;
+    const audio = audioEngine.element;
+
+    const syncTime = () => {
+      if ((mq && !mq.matches) || document.hidden) return;
+      setCurrentTime(Number.isFinite(audio.currentTime) ? audio.currentTime : 0);
+    };
+
+    syncTime();
+
+    const onVisibilityOrResize = () => {
+      syncTime();
+    };
+
+    audio.addEventListener('timeupdate', syncTime);
+    audio.addEventListener('seeked', syncTime);
+    document.addEventListener('visibilitychange', onVisibilityOrResize);
+    if (mq) {
+      if (typeof mq.addEventListener === 'function') {
+        mq.addEventListener('change', onVisibilityOrResize);
+      } else {
+        mq.addListener(onVisibilityOrResize);
+      }
+    }
+
+    return () => {
+      audio.removeEventListener('timeupdate', syncTime);
+      audio.removeEventListener('seeked', syncTime);
+      document.removeEventListener('visibilitychange', onVisibilityOrResize);
+      if (mq) {
+        if (typeof mq.removeEventListener === 'function') {
+          mq.removeEventListener('change', onVisibilityOrResize);
+        } else {
+          mq.removeListener(onVisibilityOrResize);
+        }
+      }
+    };
+  }, [audioEngine, trackId]);
+
   const safeDuration = duration > 0 ? duration : currentTrack?.duration || 0;
   const progress = safeDuration > 0 ? Math.min(100, (currentTime / safeDuration) * 100) : 0;
 
@@ -214,7 +262,11 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
               step={0.1}
               value={Math.min(currentTime, safeDuration || 0)}
               disabled={!currentTrack}
-              onChange={(e) => onSeek(parseFloat(e.target.value))}
+              onChange={(e) => {
+                const next = parseFloat(e.target.value);
+                setCurrentTime(next);
+                onSeek(next);
+              }}
               aria-label="Playback seek"
               className="groover-range absolute inset-0 w-full opacity-0 hover:opacity-100 focus:opacity-100 transition-opacity"
             />

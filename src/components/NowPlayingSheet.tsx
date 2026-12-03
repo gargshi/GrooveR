@@ -26,7 +26,6 @@ interface NowPlayingSheetProps {
   queueTracks: Track[];
   currentQueueIndex: number;
   isPlaying: boolean;
-  currentTime: number;
   duration: number;
   shuffle: boolean;
   repeat: RepeatMode;
@@ -52,7 +51,6 @@ export const NowPlayingSheet: React.FC<NowPlayingSheetProps> = ({
   queueTracks,
   currentQueueIndex,
   isPlaying,
-  currentTime,
   duration,
   shuffle,
   repeat,
@@ -71,45 +69,115 @@ export const NowPlayingSheet: React.FC<NowPlayingSheetProps> = ({
   onPlayQueueIndex,
 }) => {
   const [panelTab, setPanelTab] = useState<'art' | 'queue'>('art');
+  const [currentTime, setCurrentTime] = useState(0);
+  const [isDocHidden, setIsDocHidden] = useState(
+    () => typeof document !== 'undefined' && document.hidden
+  );
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const binsBufferRef = useRef<number[]>(new Array(28).fill(0));
+  const trackId = currentTrack?.id ?? null;
+
+  useEffect(() => {
+    const onVis = () => setIsDocHidden(document.hidden);
+    document.addEventListener('visibilitychange', onVis);
+    return () => document.removeEventListener('visibilitychange', onVis);
+  }, []);
 
   useEffect(() => {
     if (!isOpen) return;
-    let rafId = 0;
+    const audio = audioEngine.element;
+    const syncTime = () => {
+      if (document.hidden) return;
+      setCurrentTime(Number.isFinite(audio.currentTime) ? audio.currentTime : 0);
+    };
 
-    const draw = () => {
+    syncTime();
+
+    const onVis = () => {
+      if (!document.hidden) syncTime();
+    };
+
+    audio.addEventListener('timeupdate', syncTime);
+    audio.addEventListener('seeked', syncTime);
+    document.addEventListener('visibilitychange', onVis);
+
+    return () => {
+      audio.removeEventListener('timeupdate', syncTime);
+      audio.removeEventListener('seeked', syncTime);
+      document.removeEventListener('visibilitychange', onVis);
+    };
+  }, [isOpen, audioEngine, trackId]);
+
+  useEffect(() => {
+    const shouldAnimate = isOpen && Boolean(currentTrack) && panelTab === 'art' && isPlaying && !isDocHidden;
+    audioEngine.setVisualizerActive(shouldAnimate);
+
+    if (!isOpen || !currentTrack || panelTab !== 'art') {
+      return () => {
+        audioEngine.setVisualizerActive(false);
+      };
+    }
+
+    const styles = getComputedStyle(document.documentElement);
+    const peakColor = styles.getPropertyValue('--accent-soft').trim() || '#64AEFF';
+    const dimColor =
+      styles.getPropertyValue('--accent-dim').trim() || 'rgba(46, 139, 255, 0.55)';
+
+    const renderBars = (active: boolean) => {
       const canvas = canvasRef.current;
-      if (canvas) {
-        const ctx = canvas.getContext('2d');
-        if (ctx) {
-          const bins = audioEngine.getFrequencyBins(28);
-          const w = canvas.width;
-          const h = canvas.height;
-          ctx.clearRect(0, 0, w, h);
+      if (!canvas) return;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
 
-          const styles = getComputedStyle(document.documentElement);
-          const peakColor = styles.getPropertyValue('--accent-soft').trim() || '#64AEFF';
-          const dimColor = styles.getPropertyValue('--accent-dim').trim() || 'rgba(46, 139, 255, 0.55)';
+      const bins = active
+        ? audioEngine.getFrequencyBins(28, binsBufferRef.current)
+        : binsBufferRef.current;
+      if (!active) {
+        bins.fill(0);
+      }
 
-          const barWidth = (w - (bins.length - 1) * 4) / bins.length;
-          bins.forEach((val, idx) => {
-            const norm = isPlaying ? Math.max(0.08, val) : 0.08;
-            const barH = Math.max(3, norm * (h - 4));
-            const x = idx * (barWidth + 4);
-            const y = h - barH;
-            ctx.fillStyle = val > 0.55 ? peakColor : dimColor;
-            ctx.beginPath();
-            ctx.roundRect(x, y, barWidth, barH, 2);
-            ctx.fill();
-          });
-        }
+      const w = canvas.width;
+      const h = canvas.height;
+      ctx.clearRect(0, 0, w, h);
+
+      const barWidth = (w - (bins.length - 1) * 4) / bins.length;
+      for (let idx = 0; idx < bins.length; idx++) {
+        const val = bins[idx];
+        const norm = active ? Math.max(0.08, val) : 0.08;
+        const barH = Math.max(3, norm * (h - 4));
+        const x = idx * (barWidth + 4);
+        const y = h - barH;
+        ctx.fillStyle = active && val > 0.55 ? peakColor : dimColor;
+        ctx.beginPath();
+        ctx.roundRect(x, y, barWidth, barH, 2);
+        ctx.fill();
+      }
+    };
+
+    if (!shouldAnimate) {
+      renderBars(false);
+      return () => {
+        audioEngine.setVisualizerActive(false);
+      };
+    }
+
+    let rafId = 0;
+    let lastDraw = 0;
+
+    const draw = (now: number) => {
+      if (now - lastDraw >= 32) {
+        lastDraw = now;
+        renderBars(true);
       }
       rafId = requestAnimationFrame(draw);
     };
 
     rafId = requestAnimationFrame(draw);
-    return () => cancelAnimationFrame(rafId);
-  }, [isOpen, isPlaying, audioEngine]);
+    return () => {
+      cancelAnimationFrame(rafId);
+      audioEngine.setVisualizerActive(false);
+    };
+  }, [isOpen, currentTrack, panelTab, isPlaying, isDocHidden, audioEngine]);
 
   if (!isOpen || !currentTrack) return null;
 
@@ -277,7 +345,11 @@ export const NowPlayingSheet: React.FC<NowPlayingSheetProps> = ({
                 max={safeDuration || 100}
                 step={0.1}
                 value={Math.min(currentTime, safeDuration || 0)}
-                onChange={(e) => onSeek(parseFloat(e.target.value))}
+                onChange={(e) => {
+                  const next = parseFloat(e.target.value);
+                  setCurrentTime(next);
+                  onSeek(next);
+                }}
                 aria-label="Seek position"
                 className="groover-range absolute inset-0 w-full opacity-0 hover:opacity-100 focus:opacity-100"
               />

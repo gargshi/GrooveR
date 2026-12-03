@@ -133,7 +133,6 @@ export default function App() {
   const [queueIds, setQueueIds] = useState<string[]>([]);
   const [currentQueueIndex, setCurrentQueueIndex] = useState<number>(-1);
   const [isPlaying, setIsPlaying] = useState(false);
-  const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
 
   // Shuffle playback history & non-repeating cycle tracking (track-ID based)
@@ -479,6 +478,8 @@ export default function App() {
     isPlaying,
     lockscreenWidget: settings.lockscreenWidget,
   };
+  const currentTrackRef = useRef<Track | null>(currentTrack);
+  currentTrackRef.current = currentTrack;
 
   const syncMediaPosition = useCallback(
     (posOverride?: number, durOverride?: number, playingOverride?: boolean) => {
@@ -547,7 +548,6 @@ export default function App() {
       }
 
       setCurrentQueueIndex(idx);
-      setCurrentTime(0);
       setDuration(trk.duration);
 
       try {
@@ -593,7 +593,6 @@ export default function App() {
 
     if (settings.repeat === 'one' && currentQueueIndex >= 0) {
       engine.seek(0);
-      setCurrentTime(0);
       syncMediaPosition(0, undefined, true);
       void engine.play();
       return;
@@ -675,9 +674,8 @@ export default function App() {
 
   const handlePrev = useCallback(() => {
     if (queueTracks.length === 0) return;
-    if (currentTime > 3) {
+    if ((engine.element.currentTime || 0) > 3) {
       engine.seek(0);
-      setCurrentTime(0);
       syncMediaPosition(0);
       return;
     }
@@ -694,7 +692,6 @@ export default function App() {
         }
       }
       engine.seek(0);
-      setCurrentTime(0);
       syncMediaPosition(0);
       return;
     }
@@ -709,7 +706,6 @@ export default function App() {
   }, [
     queueTracks.length,
     queueIds,
-    currentTime,
     currentQueueIndex,
     settings.shuffle,
     settings.repeat,
@@ -747,11 +743,10 @@ export default function App() {
     }
   }, [currentTrack, tracks, isPlaying, engine, settings.eq, playQueueAtIndex]);
 
-  // Audio Element Event Binding
+  // Audio Element Event Binding (App only listens to lifecycle/seek/rate events — not 4Hz timeupdate)
   useEffect(() => {
     const audio = engine.element;
 
-    const onTimeUpdate = () => setCurrentTime(audio.currentTime || 0);
     const onDurationResolved = () => {
       if (Number.isFinite(audio.duration) && audio.duration > 0) {
         setDuration(audio.duration);
@@ -760,7 +755,6 @@ export default function App() {
     };
     const onSeeked = () => {
       const pos = audio.currentTime || 0;
-      setCurrentTime(pos);
       syncMediaPosition(pos, undefined, !audio.paused);
     };
     const onRateChange = () => {
@@ -776,7 +770,6 @@ export default function App() {
     };
     const onEnded = () => handleNext();
 
-    audio.addEventListener('timeupdate', onTimeUpdate);
     audio.addEventListener('loadedmetadata', onDurationResolved);
     audio.addEventListener('durationchange', onDurationResolved);
     audio.addEventListener('seeked', onSeeked);
@@ -786,7 +779,6 @@ export default function App() {
     audio.addEventListener('ended', onEnded);
 
     return () => {
-      audio.removeEventListener('timeupdate', onTimeUpdate);
       audio.removeEventListener('loadedmetadata', onDurationResolved);
       audio.removeEventListener('durationchange', onDurationResolved);
       audio.removeEventListener('seeked', onSeeked);
@@ -797,46 +789,49 @@ export default function App() {
     };
   }, [engine, handleNext, syncMediaPosition]);
 
-  // MediaSession API + Native Lockscreen Widget Sync (OnePlus 15R Lockscreen & Bluetooth Controls)
-  useEffect(() => {
-    engine.updateMediaSession(currentTrack, isPlaying, settings.lockscreenWidget, {
-      onPlay: () => void handleTogglePlay(),
-      onPause: () => {
-        engine.pause();
-        setIsPlaying(false);
-      },
-      onPrev: handlePrev,
-      onNext: handleNext,
-      onSeek: (t) => {
-        engine.seek(t);
-        setCurrentTime(t);
-        syncMediaPosition(t);
-      },
-    });
-  }, [
-    engine,
-    currentTrack,
-    isPlaying,
-    settings.lockscreenWidget,
+  const mediaHandlersRef = useRef({
     handleTogglePlay,
     handlePrev,
     handleNext,
     syncMediaPosition,
+  });
+  mediaHandlersRef.current = {
+    handleTogglePlay,
+    handlePrev,
+    handleNext,
+    syncMediaPosition,
+  };
+
+  // MediaSession API + Native Lockscreen Widget Sync (runs only when track metadata, play state, or widget toggle changes)
+  useEffect(() => {
+    engine.updateMediaSession(currentTrackRef.current, isPlaying, settings.lockscreenWidget, {
+      onPlay: () => void mediaHandlersRef.current.handleTogglePlay(),
+      onPause: () => {
+        engine.pause();
+        setIsPlaying(false);
+      },
+      onPrev: () => mediaHandlersRef.current.handlePrev(),
+      onNext: () => mediaHandlersRef.current.handleNext(),
+      onSeek: (t) => {
+        engine.seek(t);
+        mediaHandlersRef.current.syncMediaPosition(t);
+      },
+    });
+  }, [
+    engine,
+    currentTrack?.id,
+    currentTrack?.title,
+    currentTrack?.artist,
+    currentTrack?.album,
+    currentTrack?.coverArt,
+    isPlaying,
+    settings.lockscreenWidget,
   ]);
 
   // Sync playback rate changes immediately to lockscreen & status bar widget
   useEffect(() => {
     syncMediaPosition();
   }, [settings.playbackRate, syncMediaPosition]);
-
-  // Keep MediaSession & native lockscreen progress bar in sync smoothly
-  useEffect(() => {
-    if (!isPlaying || !currentTrack || !settings.lockscreenWidget) return;
-    const interval = setInterval(() => {
-      syncMediaPosition();
-    }, 1000);
-    return () => clearInterval(interval);
-  }, [isPlaying, currentTrack, settings.lockscreenWidget, syncMediaPosition]);
 
   // Listen for native Android LockscreenMediaPlugin button actions
   useEffect(() => {
@@ -861,7 +856,6 @@ export default function App() {
       } else if (detail.action === 'seek' && typeof detail.positionMs === 'number') {
         const sec = Math.max(0, detail.positionMs / 1000);
         engine.seek(sec);
-        setCurrentTime(sec);
         syncMediaPosition(sec);
       }
     };
@@ -936,7 +930,6 @@ export default function App() {
       if (activeId && removedIds.has(activeId)) {
         engine.pause();
         setIsPlaying(false);
-        setCurrentTime(0);
         setDuration(0);
         currentQueueIndexRef.current = -1;
         setCurrentQueueIndex(-1);
@@ -1846,7 +1839,6 @@ export default function App() {
     shuffleHistoryPosRef.current = -1;
     shufflePlayedIdsRef.current.clear();
     setIsPlaying(false);
-    setCurrentTime(0);
     setDuration(0);
     await refreshStorageStats([]);
     showToast('Cleared offline vault');
@@ -1862,9 +1854,6 @@ export default function App() {
     },
     [processImportedFiles]
   );
-
-  const safeDuration = duration > 0 ? duration : currentTrack?.duration || 0;
-  const progressPercent = safeDuration > 0 ? (currentTime / safeDuration) * 100 : 0;
 
   return (
     <div
@@ -2084,8 +2073,8 @@ export default function App() {
         uiTheme={settings.uiTheme}
         currentTrack={currentTrack}
         isPlaying={isPlaying}
-        currentTime={currentTime}
         duration={duration}
+        audioEngine={engine}
         volume={settings.volume}
         isMuted={settings.isMuted}
         shuffle={settings.shuffle}
@@ -2096,7 +2085,6 @@ export default function App() {
         onNext={handleNext}
         onSeek={(t) => {
           engine.seek(t);
-          setCurrentTime(t);
           syncMediaPosition(t);
         }}
         onVolumeChange={(v) => {
@@ -2133,7 +2121,8 @@ export default function App() {
         }}
         currentTrack={currentTrack}
         isPlaying={isPlaying}
-        progressPercent={progressPercent}
+        duration={duration}
+        audioEngine={engine}
         onTogglePlay={() => void handleTogglePlay()}
         onNext={handleNext}
         onOpenNowPlaying={() => setIsNowPlayingOpen(true)}
@@ -2147,7 +2136,6 @@ export default function App() {
         queueTracks={queueTracks}
         currentQueueIndex={currentQueueIndex}
         isPlaying={isPlaying}
-        currentTime={currentTime}
         duration={duration}
         shuffle={settings.shuffle}
         repeat={settings.repeat}
@@ -2158,7 +2146,6 @@ export default function App() {
         onNext={handleNext}
         onSeek={(t) => {
           engine.seek(t);
-          setCurrentTime(t);
           syncMediaPosition(t);
         }}
         onToggleShuffle={handleToggleShuffle}

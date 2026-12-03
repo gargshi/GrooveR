@@ -19,21 +19,122 @@ export class GrooveAudioEngine {
   private currentUrl: string | null = null;
   private freqData: Uint8Array<ArrayBuffer> | null = null;
   private playbackRate = 1;
+  private lastEq: EqSettings | null = null;
+  private isEqChainConnected = false;
+  private visualizerActive = false;
+  private suspendTimer: number | null = null;
+  private binScratch: number[] = [];
+
+  private lastSyncedTrack: Track | null = null;
+  private lastMediaEnabled = false;
+  private lastSessionKey = '';
+  private lastPlaybackState: 'none' | 'playing' | 'paused' = 'none';
+  private handlersBound = false;
+  private mediaHandlers: {
+    onPlay: () => void;
+    onPause: () => void;
+    onPrev: () => void;
+    onNext: () => void;
+    onSeek: (time: number) => void;
+  } | null = null;
 
   constructor() {
     this.audio = new Audio();
     this.audio.preload = 'auto';
     this.audio.crossOrigin = 'anonymous';
     this.setPlaybackRate(1);
+
+    this.audio.addEventListener('play', () => {
+      this.cancelPendingSuspend();
+      if (this.ctx && this.ctx.state === 'suspended') {
+        void this.ctx.resume().catch(() => {});
+      }
+    });
+
+    this.audio.addEventListener('pause', () => {
+      if (this.audio.paused) {
+        this.scheduleSuspend();
+      }
+    });
   }
 
   get element(): HTMLAudioElement {
     return this.audio;
   }
 
+  private cancelPendingSuspend(): void {
+    if (this.suspendTimer !== null) {
+      window.clearTimeout(this.suspendTimer);
+      this.suspendTimer = null;
+    }
+  }
+
+  private scheduleSuspend(): void {
+    if (!this.ctx || this.ctx.state !== 'running') return;
+    this.cancelPendingSuspend();
+    this.suspendTimer = window.setTimeout(() => {
+      this.suspendTimer = null;
+      if (this.audio.paused && this.ctx && this.ctx.state === 'running') {
+        void this.ctx.suspend().catch(() => {});
+      }
+    }, 450);
+  }
+
+  private hasActiveEq(eq: EqSettings | null): boolean {
+    if (!eq || !eq.enabled) return false;
+    return (
+      Math.abs(eq.preamp) > 0.01 ||
+      Math.abs(eq.bands.hz60) > 0.01 ||
+      Math.abs(eq.bands.hz230) > 0.01 ||
+      Math.abs(eq.bands.hz910) > 0.01 ||
+      Math.abs(eq.bands.khz3_6) > 0.01 ||
+      Math.abs(eq.bands.khz14) > 0.01
+    );
+  }
+
+  private rewireGraph(useEqChain: boolean): void {
+    if (!this.ctx || !this.source || !this.preampNode || this.filters.length < 5 || !this.analyser) {
+      return;
+    }
+
+    const tail: AudioNode = this.visualizerActive ? this.analyser : this.ctx.destination;
+    const lastFilter = this.filters[this.filters.length - 1];
+
+    try {
+      this.source.disconnect();
+    } catch {
+      // Ignore if not yet connected
+    }
+    try {
+      lastFilter.disconnect();
+    } catch {
+      // Ignore if not yet connected
+    }
+    try {
+      this.analyser.disconnect();
+    } catch {
+      // Ignore if not yet connected
+    }
+
+    if (this.visualizerActive) {
+      this.analyser.connect(this.ctx.destination);
+    }
+
+    if (useEqChain) {
+      this.source.connect(this.preampNode);
+      lastFilter.connect(tail);
+      this.isEqChainConnected = true;
+    } else {
+      this.source.connect(tail);
+      this.isEqChainConnected = false;
+    }
+  }
+
   private ensureGraph(): void {
     if (this.ctx) return;
-    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
     if (!AudioCtx) return;
 
     const ctx = new AudioCtx();
@@ -52,18 +153,16 @@ export class GrooveAudioEngine {
     const preampNode = ctx.createGain();
     preampNode.gain.value = 1;
 
-    const analyser = ctx.createAnalyser();
-    analyser.fftSize = 128;
-    analyser.smoothingTimeConstant = 0.82;
-
-    source.connect(preampNode);
+    // Static internal EQ chain: preamp -> filters[0..4]
     let prev: AudioNode = preampNode;
     for (const f of filters) {
       prev.connect(f);
       prev = f;
     }
-    prev.connect(analyser);
-    analyser.connect(ctx.destination);
+
+    const analyser = ctx.createAnalyser();
+    analyser.fftSize = 64;
+    analyser.smoothingTimeConstant = 0.82;
 
     this.ctx = ctx;
     this.source = source;
@@ -71,6 +170,38 @@ export class GrooveAudioEngine {
     this.preampNode = preampNode;
     this.analyser = analyser;
     this.freqData = new Uint8Array(new ArrayBuffer(analyser.frequencyBinCount));
+
+    const useEqChain = this.hasActiveEq(this.lastEq);
+    this.rewireGraph(useEqChain);
+    if (this.lastEq && useEqChain) {
+      this.syncEqParameters(this.lastEq);
+    }
+  }
+
+  private syncEqParameters(eq: EqSettings): void {
+    if (!this.ctx || this.filters.length < 5 || !this.preampNode) return;
+    const values = eq.enabled
+      ? [eq.bands.hz60, eq.bands.hz230, eq.bands.hz910, eq.bands.khz3_6, eq.bands.khz14]
+      : [0, 0, 0, 0, 0];
+
+    values.forEach((db, idx) => {
+      this.filters[idx].gain.setTargetAtTime(db, this.ctx!.currentTime, 0.04);
+    });
+
+    const preampLinear = eq.enabled ? Math.pow(10, eq.preamp / 20) : 1;
+    this.preampNode.gain.setTargetAtTime(preampLinear, this.ctx.currentTime, 0.04);
+  }
+
+  setVisualizerActive(active: boolean): void {
+    if (this.visualizerActive === active) return;
+    this.visualizerActive = active;
+    if (active && !this.ctx && !this.audio.paused) {
+      this.ensureGraph();
+      return;
+    }
+    if (this.ctx) {
+      this.rewireGraph(this.hasActiveEq(this.lastEq));
+    }
   }
 
   async loadBlob(blob: Blob, autoPlay: boolean): Promise<void> {
@@ -88,7 +219,10 @@ export class GrooveAudioEngine {
   }
 
   async play(): Promise<void> {
-    this.ensureGraph();
+    this.cancelPendingSuspend();
+    if (!this.ctx && (this.hasActiveEq(this.lastEq) || this.visualizerActive)) {
+      this.ensureGraph();
+    }
     if (this.ctx && this.ctx.state === 'suspended') {
       await this.ctx.resume();
     }
@@ -98,6 +232,7 @@ export class GrooveAudioEngine {
 
   pause(): void {
     this.audio.pause();
+    this.scheduleSuspend();
   }
 
   seek(time: number): void {
@@ -129,38 +264,46 @@ export class GrooveAudioEngine {
   }
 
   applyEq(eq: EqSettings): void {
-    if (!this.ctx || this.filters.length < 5 || !this.preampNode) return;
-    const values = eq.enabled
-      ? [eq.bands.hz60, eq.bands.hz230, eq.bands.hz910, eq.bands.khz3_6, eq.bands.khz14]
-      : [0, 0, 0, 0, 0];
+    this.lastEq = eq;
+    const useEqChain = this.hasActiveEq(eq);
 
-    values.forEach((db, idx) => {
-      this.filters[idx].gain.setTargetAtTime(db, this.ctx!.currentTime, 0.04);
-    });
+    if (!this.ctx) {
+      if (useEqChain && !this.audio.paused) {
+        this.ensureGraph();
+      }
+      return;
+    }
 
-    const preampLinear = eq.enabled ? Math.pow(10, eq.preamp / 20) : 1;
-    this.preampNode.gain.setTargetAtTime(preampLinear, this.ctx.currentTime, 0.04);
+    if (useEqChain !== this.isEqChainConnected) {
+      this.rewireGraph(useEqChain);
+    }
+    this.syncEqParameters(eq);
   }
 
-  getFrequencyBins(binCount = 32): number[] {
-    if (!this.analyser || !this.freqData) {
-      return new Array(binCount).fill(0);
+  getFrequencyBins(binCount = 28, out?: number[]): number[] {
+    const target = out ?? this.binScratch;
+    if (target.length !== binCount) {
+      target.length = binCount;
     }
+
+    if (!this.analyser || !this.freqData || !this.visualizerActive) {
+      target.fill(0);
+      return target;
+    }
+
     this.analyser.getByteFrequencyData(this.freqData);
-    const out: number[] = [];
-    const step = Math.max(1, Math.floor(this.freqData.length / binCount));
+    const dataLen = this.freqData.length;
+    const step = Math.max(1, Math.floor(dataLen / binCount));
     for (let i = 0; i < binCount; i++) {
       let sum = 0;
+      const base = Math.min(i * step, dataLen - 1);
       for (let j = 0; j < step; j++) {
-        sum += this.freqData[Math.min(i * step + j, this.freqData.length - 1)];
+        sum += this.freqData[Math.min(base + j, dataLen - 1)];
       }
-      out.push(sum / step / 255);
+      target[i] = sum / step / 255;
     }
-    return out;
+    return target;
   }
-
-  private lastSyncedTrack: Track | null = null;
-  private lastMediaEnabled = false;
 
   private getNativeMediaPlugin(): {
     updateSession?: (opts: {
@@ -211,6 +354,28 @@ export class GrooveAudioEngine {
     return cap?.Plugins?.LockscreenMedia ?? null;
   }
 
+  private bindMediaActionHandlersOnce(): void {
+    if (this.handlersBound || !('mediaSession' in navigator)) return;
+    this.handlersBound = true;
+    navigator.mediaSession.setActionHandler('play', () => this.mediaHandlers?.onPlay());
+    navigator.mediaSession.setActionHandler('pause', () => this.mediaHandlers?.onPause());
+    navigator.mediaSession.setActionHandler('previoustrack', () => this.mediaHandlers?.onPrev());
+    navigator.mediaSession.setActionHandler('nexttrack', () => this.mediaHandlers?.onNext());
+    navigator.mediaSession.setActionHandler('seekto', (details) => {
+      if (details.seekTime !== undefined) this.mediaHandlers?.onSeek(details.seekTime);
+    });
+    navigator.mediaSession.setActionHandler('seekbackward', (details) => {
+      const offset = details.seekOffset ?? 10;
+      this.mediaHandlers?.onSeek(Math.max(0, (this.audio.currentTime || 0) - offset));
+    });
+    navigator.mediaSession.setActionHandler('seekforward', (details) => {
+      const offset = details.seekOffset ?? 10;
+      const trackDur = this.lastSyncedTrack?.duration || 0;
+      const maxDur = Number.isFinite(this.audio.duration) ? this.audio.duration : trackDur;
+      this.mediaHandlers?.onSeek(Math.min(maxDur, (this.audio.currentTime || 0) + offset));
+    });
+  }
+
   updateMediaSession(
     track: Track | null,
     isPlaying: boolean,
@@ -223,61 +388,63 @@ export class GrooveAudioEngine {
       onSeek: (time: number) => void;
     }
   ): void {
+    this.mediaHandlers = handlers;
     const nativePlugin = this.getNativeMediaPlugin();
-    this.lastSyncedTrack = enabled && track ? track : null;
-    this.lastMediaEnabled = enabled;
 
     if (!enabled || !track) {
-      if ('mediaSession' in navigator) {
+      const wasActive = this.lastMediaEnabled && this.lastSyncedTrack !== null;
+      this.lastSyncedTrack = null;
+      this.lastMediaEnabled = enabled;
+      this.lastSessionKey = '';
+
+      if ('mediaSession' in navigator && this.lastPlaybackState !== 'none') {
         navigator.mediaSession.metadata = null;
         navigator.mediaSession.playbackState = 'none';
+        this.lastPlaybackState = 'none';
       }
-      if (nativePlugin?.clearSession) {
+      if (wasActive && nativePlugin?.clearSession) {
         void nativePlugin.clearSession().catch(() => {});
       }
       return;
     }
 
-    const artwork: MediaImage[] = track.coverArt
-      ? [{ src: track.coverArt, sizes: '512x512', type: 'image/jpeg' }]
-      : [{ src: '/pwa-512x512.png', sizes: '512x512', type: 'image/png' }];
+    const sessionKey = `${track.id}\0${track.title}\0${track.artist}\0${track.album}\0${track.coverArt ?? ''}`;
+    const metadataChanged = !this.lastMediaEnabled || sessionKey !== this.lastSessionKey;
 
-    if ('mediaSession' in navigator) {
-      navigator.mediaSession.metadata = new MediaMetadata({
-        title: track.title,
-        artist: track.artist,
-        album: track.album,
-        artwork,
-      });
-
-      navigator.mediaSession.playbackState = isPlaying ? 'playing' : 'paused';
-      navigator.mediaSession.setActionHandler('play', handlers.onPlay);
-      navigator.mediaSession.setActionHandler('pause', handlers.onPause);
-      navigator.mediaSession.setActionHandler('previoustrack', handlers.onPrev);
-      navigator.mediaSession.setActionHandler('nexttrack', handlers.onNext);
-      navigator.mediaSession.setActionHandler('seekto', (details) => {
-        if (details.seekTime !== undefined) handlers.onSeek(details.seekTime);
-      });
-      navigator.mediaSession.setActionHandler('seekbackward', (details) => {
-        const offset = details.seekOffset ?? 10;
-        handlers.onSeek(Math.max(0, (this.audio.currentTime || 0) - offset));
-      });
-      navigator.mediaSession.setActionHandler('seekforward', (details) => {
-        const offset = details.seekOffset ?? 10;
-        const maxDur = Number.isFinite(this.audio.duration) ? this.audio.duration : track.duration;
-        handlers.onSeek(Math.min(maxDur, (this.audio.currentTime || 0) + offset));
-      });
-    }
+    this.lastSyncedTrack = track;
+    this.lastMediaEnabled = enabled;
+    this.lastSessionKey = sessionKey;
 
     const safeDuration =
       Number.isFinite(this.audio.duration) && this.audio.duration > 0
         ? this.audio.duration
         : track.duration || 0;
     const rawPos = Number.isFinite(this.audio.currentTime) ? this.audio.currentTime : 0;
-    const safePos = safeDuration > 0 ? Math.max(0, Math.min(rawPos, safeDuration)) : Math.max(0, rawPos);
+    const safePos =
+      safeDuration > 0 ? Math.max(0, Math.min(rawPos, safeDuration)) : Math.max(0, rawPos);
+    const nextState: 'playing' | 'paused' = isPlaying ? 'playing' : 'paused';
 
-    if ('mediaSession' in navigator && 'setPositionState' in navigator.mediaSession) {
-      if (Number.isFinite(safeDuration) && safeDuration > 0) {
+    if ('mediaSession' in navigator) {
+      this.bindMediaActionHandlersOnce();
+
+      if (metadataChanged) {
+        const artwork: MediaImage[] = track.coverArt
+          ? [{ src: track.coverArt, sizes: '512x512', type: 'image/jpeg' }]
+          : [{ src: '/pwa-512x512.png', sizes: '512x512', type: 'image/png' }];
+        navigator.mediaSession.metadata = new MediaMetadata({
+          title: track.title,
+          artist: track.artist,
+          album: track.album,
+          artwork,
+        });
+      }
+
+      if (this.lastPlaybackState !== nextState) {
+        navigator.mediaSession.playbackState = nextState;
+        this.lastPlaybackState = nextState;
+      }
+
+      if ('setPositionState' in navigator.mediaSession && Number.isFinite(safeDuration) && safeDuration > 0) {
         try {
           navigator.mediaSession.setPositionState({
             duration: safeDuration,
@@ -290,13 +457,22 @@ export class GrooveAudioEngine {
       }
     }
 
-    if (nativePlugin?.updateSession) {
+    if (metadataChanged && nativePlugin?.updateSession) {
       void nativePlugin
         .updateSession({
           title: track.title,
           artist: track.artist,
           album: track.album,
           artwork: track.coverArt ?? '',
+          isPlaying,
+          playbackSpeed: this.playbackRate,
+          durationMs: Math.max(0, Math.round(safeDuration * 1000)),
+          positionMs: Math.max(0, Math.round(safePos * 1000)),
+        })
+        .catch(() => {});
+    } else if (!metadataChanged && nativePlugin?.updatePosition) {
+      void nativePlugin
+        .updatePosition({
           isPlaying,
           playbackSpeed: this.playbackRate,
           durationMs: Math.max(0, Math.round(safeDuration * 1000)),
@@ -326,8 +502,13 @@ export class GrooveAudioEngine {
         ? Math.max(0, Math.min(Number.isFinite(positionSec) ? positionSec : 0, resolvedDuration))
         : Math.max(0, Number.isFinite(positionSec) ? positionSec : 0);
 
+    const nextState: 'playing' | 'paused' = isPlaying ? 'playing' : 'paused';
+
     if ('mediaSession' in navigator) {
-      navigator.mediaSession.playbackState = isPlaying ? 'playing' : 'paused';
+      if (this.lastPlaybackState !== nextState) {
+        navigator.mediaSession.playbackState = nextState;
+        this.lastPlaybackState = nextState;
+      }
       if ('setPositionState' in navigator.mediaSession && resolvedDuration > 0) {
         try {
           navigator.mediaSession.setPositionState({
@@ -369,6 +550,7 @@ export class GrooveAudioEngine {
   }
 
   dispose(): void {
+    this.cancelPendingSuspend();
     if (this.currentUrl) URL.revokeObjectURL(this.currentUrl);
     if (this.ctx) {
       void this.ctx.close();
