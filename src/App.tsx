@@ -545,6 +545,8 @@ export default function App() {
         shuffleHistoryIdsRef.current = truncated;
         shuffleHistoryPosRef.current = truncated.length - 1;
         shufflePlayedIdsRef.current.add(trackId);
+      } else {
+        shufflePlayedIdsRef.current.add(trackId);
       }
 
       setCurrentQueueIndex(idx);
@@ -573,20 +575,18 @@ export default function App() {
   );
 
   const handleToggleShuffle = useCallback(() => {
-    updateSettings((prev) => {
-      const nextShuffle = !prev.shuffle;
-      if (nextShuffle) {
-        const seedId =
-          currentQueueIndex >= 0 && currentQueueIndex < queueIds.length
-            ? queueIds[currentQueueIndex]
-            : undefined;
-        shuffleHistoryIdsRef.current = seedId ? [seedId] : [];
-        shuffleHistoryPosRef.current = seedId ? 0 : -1;
-        shufflePlayedIdsRef.current = new Set(seedId ? [seedId] : []);
-      }
-      return { ...prev, shuffle: nextShuffle };
-    });
-  }, [currentQueueIndex, queueIds, updateSettings]);
+    const nextShuffle = !settings.shuffle;
+    if (nextShuffle) {
+      const seedId =
+        currentQueueIndex >= 0 && currentQueueIndex < queueIds.length
+          ? queueIds[currentQueueIndex]
+          : undefined;
+      shuffleHistoryIdsRef.current = seedId ? [seedId] : [];
+      shuffleHistoryPosRef.current = seedId ? 0 : -1;
+      shufflePlayedIdsRef.current = new Set(seedId ? [seedId] : []);
+    }
+    updateSettings((prev) => ({ ...prev, shuffle: !prev.shuffle }));
+  }, [settings.shuffle, currentQueueIndex, queueIds, updateSettings]);
 
   const handleNext = useCallback(() => {
     if (queueTracks.length === 0) return;
@@ -610,7 +610,6 @@ export default function App() {
         }
       }
 
-      // Ensure active track is marked as played in the current non-repeating cycle
       const activeId =
         currentQueueIndex >= 0 && currentQueueIndex < queueIds.length
           ? queueIds[currentQueueIndex]
@@ -619,26 +618,44 @@ export default function App() {
         shufflePlayedIdsRef.current.add(activeId);
       }
 
-      let unplayedIndices: number[] = [];
-      for (let i = 0; i < queueIds.length; i++) {
-        if (i !== currentQueueIndex && !shufflePlayedIdsRef.current.has(queueIds[i])) {
-          unplayedIndices.push(i);
-        }
-      }
+      let candidateIndices: number[] = [];
 
-      // Once every song in the queue has played, start a fresh non-repeating cycle without immediate repeat
-      if (unplayedIndices.length === 0) {
-        shufflePlayedIdsRef.current = new Set(activeId ? [activeId] : []);
-        unplayedIndices = [];
+      if (settings.shuffleRepeatPlayed) {
+        // User allowed repeating already heard songs in the shuffled list
         for (let i = 0; i < queueIds.length; i++) {
           if (i !== currentQueueIndex) {
-            unplayedIndices.push(i);
+            candidateIndices.push(i);
+          }
+        }
+      } else {
+        // Play only tracks that have not been heard yet in this shuffled pass
+        for (let i = 0; i < queueIds.length; i++) {
+          if (i !== currentQueueIndex && !shufflePlayedIdsRef.current.has(queueIds[i])) {
+            candidateIndices.push(i);
+          }
+        }
+
+        // Once every track in the shuffled list has been heard:
+        if (candidateIndices.length === 0) {
+          if (settings.repeat === 'all') {
+            shufflePlayedIdsRef.current = new Set(activeId ? [activeId] : []);
+            candidateIndices = [];
+            for (let i = 0; i < queueIds.length; i++) {
+              if (i !== currentQueueIndex && queueIds[i] !== activeId) {
+                candidateIndices.push(i);
+              }
+            }
+          } else {
+            engine.pause();
+            setIsPlaying(false);
+            showToast('Finished shuffled list');
+            return;
           }
         }
       }
 
-      if (unplayedIndices.length > 0) {
-        const nextIdx = unplayedIndices[Math.floor(Math.random() * unplayedIndices.length)];
+      if (candidateIndices.length > 0) {
+        const nextIdx = candidateIndices[Math.floor(Math.random() * candidateIndices.length)];
         const nextId = queueIds[nextIdx];
         shufflePlayedIdsRef.current.add(nextId);
         const prefix = shuffleHistoryIdsRef.current.slice(
@@ -667,9 +684,12 @@ export default function App() {
     queueIds,
     settings.repeat,
     settings.shuffle,
+    settings.shuffleRepeatPlayed,
     currentQueueIndex,
     engine,
     playQueueAtIndex,
+    showToast,
+    syncMediaPosition,
   ]);
 
   const handlePrev = useCallback(() => {
@@ -2033,6 +2053,10 @@ export default function App() {
               onToggleLockscreenWidget={(enabled: boolean) =>
                 updateSettings((prev) => ({ ...prev, lockscreenWidget: enabled }))
               }
+              shuffleRepeatPlayed={settings.shuffleRepeatPlayed}
+              onToggleShuffleRepeatPlayed={(enabled: boolean) =>
+                updateSettings((prev) => ({ ...prev, shuffleRepeatPlayed: enabled }))
+              }
               songsDisplayMode={settings.songsDisplayMode}
               onSelectSongsDisplayMode={(mode: SongsDisplayMode) =>
                 updateSettings((prev) => ({ ...prev, songsDisplayMode: mode }))
@@ -2210,6 +2234,7 @@ export default function App() {
         fontFamily={settings.fontFamily}
         uiScale={settings.uiScale}
         lockscreenWidget={settings.lockscreenWidget}
+        shuffleRepeatPlayed={settings.shuffleRepeatPlayed}
         songsDisplayMode={settings.songsDisplayMode}
         uiTheme={settings.uiTheme}
         colorMode={settings.colorMode}
@@ -2225,6 +2250,9 @@ export default function App() {
         }
         onToggleLockscreenWidget={(enabled: boolean) =>
           updateSettings((prev) => ({ ...prev, lockscreenWidget: enabled }))
+        }
+        onToggleShuffleRepeatPlayed={(enabled: boolean) =>
+          updateSettings((prev) => ({ ...prev, shuffleRepeatPlayed: enabled }))
         }
         onSelectSongsDisplayMode={(mode: SongsDisplayMode) =>
           updateSettings((prev) => ({ ...prev, songsDisplayMode: mode }))

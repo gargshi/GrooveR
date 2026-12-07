@@ -10,6 +10,7 @@ import {
   MoveHorizontal,
   Palette,
   RotateCcw,
+  Shuffle,
   SlidersHorizontal,
   Smartphone,
   Sun,
@@ -37,6 +38,7 @@ interface SettingsModalProps {
   fontFamily: FontOption;
   uiScale: UiScaleOption;
   lockscreenWidget: boolean;
+  shuffleRepeatPlayed: boolean;
   songsDisplayMode: SongsDisplayMode;
   uiTheme: UiTheme;
   colorMode: ColorMode;
@@ -47,6 +49,7 @@ interface SettingsModalProps {
   onSelectFont: (font: FontOption) => void;
   onSelectUiScale: (scale: UiScaleOption) => void;
   onToggleLockscreenWidget: (enabled: boolean) => void;
+  onToggleShuffleRepeatPlayed: (enabled: boolean) => void;
   onSelectSongsDisplayMode: (mode: SongsDisplayMode) => void;
   onSelectUiTheme: (theme: UiTheme) => void;
   onSelectColorMode: (mode: ColorMode) => void;
@@ -62,6 +65,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   fontFamily,
   uiScale,
   lockscreenWidget,
+  shuffleRepeatPlayed,
   songsDisplayMode,
   uiTheme,
   colorMode,
@@ -72,6 +76,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onSelectFont,
   onSelectUiScale,
   onToggleLockscreenWidget,
+  onToggleShuffleRepeatPlayed,
   onSelectSongsDisplayMode,
   onSelectUiTheme,
   onSelectColorMode,
@@ -522,6 +527,37 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             <span
               className={`block w-5 h-5 rounded-full bg-white shadow transition-transform ${
                 lockscreenWidget ? 'translate-x-6' : 'translate-x-1'
+              }`}
+            />
+          </button>
+        </div>
+
+        {/* Shuffle Repeat Played Tracks Toggle */}
+        <div className="p-3.5 rounded-xl bg-zinc-100 dark:bg-[#0D0F14] border border-zinc-200 dark:border-white/[0.07] flex items-center justify-between gap-3">
+          <div className="flex items-start gap-3 min-w-0">
+            <Shuffle className="w-4 h-4 text-[var(--accent-primary)] mt-0.5 shrink-0" />
+            <div className="min-w-0">
+              <p className="text-sm font-semibold text-zinc-900 dark:text-white">Repeat Heard Songs in Shuffle</p>
+              <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
+                {shuffleRepeatPlayed
+                  ? 'Randomly picks from all tracks, allowing already heard songs to repeat'
+                  : 'Plays every song in the shuffled list once before repeating'}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={shuffleRepeatPlayed}
+            onClick={() => onToggleShuffleRepeatPlayed(!shuffleRepeatPlayed)}
+            className={`relative w-12 h-7 rounded-full transition-colors shrink-0 ${
+              shuffleRepeatPlayed ? 'bg-[var(--accent-primary)]' : 'bg-zinc-300 dark:bg-white/15'
+            }`}
+            aria-label="Toggle repeat heard songs in shuffle"
+          >
+            <span
+              className={`block w-5 h-5 rounded-full bg-white shadow transition-transform ${
+                shuffleRepeatPlayed ? 'translate-x-6' : 'translate-x-1'
               }`}
             />
           </button>

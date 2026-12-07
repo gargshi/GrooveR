@@ -27,6 +27,7 @@ export const DEFAULT_SETTINGS: PersistedSettings = {
   volume: 0.85,
   isMuted: false,
   shuffle: false,
+  shuffleRepeatPlayed: false,
   repeat: 'off',
   playbackRate: 1,
   fontFamily: 'system',
@@ -276,9 +277,14 @@ export async function loadSettings(): Promise<PersistedSettings> {
     typeof stored.scanOnStartup === 'boolean'
       ? stored.scanOnStartup
       : DEFAULT_SETTINGS.scanOnStartup;
+  const shuffleRepeatPlayed =
+    typeof stored.shuffleRepeatPlayed === 'boolean'
+      ? stored.shuffleRepeatPlayed
+      : DEFAULT_SETTINGS.shuffleRepeatPlayed;
   return {
     ...DEFAULT_SETTINGS,
     ...stored,
+    shuffleRepeatPlayed,
     colorMode,
     buttonColorScheme,
     swipeSpeed,

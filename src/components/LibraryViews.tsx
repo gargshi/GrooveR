@@ -159,6 +159,8 @@ interface LibraryViewsProps {
   onSelectUiScale: (scale: UiScaleOption) => void;
   lockscreenWidget: boolean;
   onToggleLockscreenWidget: (enabled: boolean) => void;
+  shuffleRepeatPlayed: boolean;
+  onToggleShuffleRepeatPlayed: (enabled: boolean) => void;
   songsDisplayMode: SongsDisplayMode;
   onSelectSongsDisplayMode: (mode: SongsDisplayMode) => void;
   uiTheme: UiTheme;
@@ -222,6 +224,8 @@ export const LibraryViews: React.FC<LibraryViewsProps> = ({
   onSelectUiScale,
   lockscreenWidget,
   onToggleLockscreenWidget,
+  shuffleRepeatPlayed,
+  onToggleShuffleRepeatPlayed,
   songsDisplayMode,
   onSelectSongsDisplayMode,
   uiTheme,
@@ -2813,6 +2817,45 @@ onFetchMetadata={() => onFetchTrackMetadata(trk)}
                 />
               </button>
             </div>
+          </div>
+
+          {/* Shuffle Repeat Played Songs Setting */}
+          <div
+            className={`p-5 border flex items-center justify-between gap-4 ${
+              isPivot
+                ? 'rounded-none bg-white dark:bg-black border-zinc-200 dark:border-white/15'
+                : 'rounded-2xl bg-white dark:bg-[#111318] border-zinc-200 dark:border-white/[0.07]'
+            }`}
+          >
+            <div className="flex items-start gap-3 min-w-0">
+              <Shuffle className="w-5 h-5 text-[var(--accent-primary)] mt-0.5 shrink-0" />
+              <div className="min-w-0">
+                <h2 className="text-sm font-semibold text-zinc-900 dark:text-white">
+                  Repeat Heard Songs in Shuffle
+                </h2>
+                <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-1">
+                  {shuffleRepeatPlayed
+                    ? 'On: Songs in the shuffled list are picked freely at random and already heard tracks may repeat.'
+                    : 'Off: Every song in the shuffled list plays once without repeating. Stops at the end unless Repeat All is enabled.'}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={shuffleRepeatPlayed}
+              onClick={() => onToggleShuffleRepeatPlayed(!shuffleRepeatPlayed)}
+              className={`relative w-12 h-7 rounded-full transition-colors shrink-0 ${
+                shuffleRepeatPlayed ? 'bg-[var(--accent-primary)]' : 'bg-zinc-300 dark:bg-white/15'
+              }`}
+              aria-label="Toggle repeat heard songs in shuffle"
+            >
+              <span
+                className={`block w-5 h-5 rounded-full bg-white shadow transition-transform ${
+                  shuffleRepeatPlayed ? 'translate-x-6' : 'translate-x-1'
+                }`}
+              />
+            </button>
           </div>
 
           {/* Global Song Speed (bits/sec) Setting Slider */}

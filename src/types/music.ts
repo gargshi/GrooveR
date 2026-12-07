@@ -119,6 +119,7 @@ export interface PersistedSettings {
   volume: number;
   isMuted: boolean;
   shuffle: boolean;
+  shuffleRepeatPlayed: boolean;
   repeat: RepeatMode;
   playbackRate: number;
   fontFamily: FontOption;
