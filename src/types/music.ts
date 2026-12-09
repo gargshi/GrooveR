@@ -169,5 +169,6 @@ export interface ArtistPhotoRecord {
   artistName: string;
   photoDataUrl: string;
   source?: string;
+  isManual?: boolean;
   updatedAt: number;
 }

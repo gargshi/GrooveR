@@ -101,11 +101,11 @@ export const ArtistPhotoModal: React.FC<ArtistPhotoModalProps> = ({
     setLookupError(null);
     setAppliedCandidateId(null);
     try {
-      const candidates = await searchArtistPhotosOnline(query, artist.name);
+      const candidates = await searchArtistPhotosOnline(query, artist.name, artist.tracks);
       setLookupResults(candidates);
       if (candidates.length === 0) {
         setLookupError('No artist portraits found. Try editing the search name above.');
-      } else {
+      } else if (candidates[0].score >= 55) {
         await handleApplyCandidate(candidates[0]);
       }
     } catch (err) {

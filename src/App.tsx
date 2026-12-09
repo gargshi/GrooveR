@@ -197,6 +197,7 @@ export default function App() {
   const cancelArtistFetchRef = useRef(false);
   const artistPhotosRef = useRef<Record<string, string>>(artistPhotos);
   artistPhotosRef.current = artistPhotos;
+  const manualArtistKeysRef = useRef<Set<string>>(new Set());
 
   const showToast = useCallback((msg: string) => {
     setToastMessage(msg);
@@ -235,11 +236,16 @@ export default function App() {
         scanFolderHandleRef.current = loadedFolderHandle;
 
         const photoMap: Record<string, string> = {};
+        const manualSet = new Set<string>();
         for (const rec of loadedArtistPhotos) {
           if (rec.key && rec.photoDataUrl) {
             photoMap[rec.key] = rec.photoDataUrl;
+            if (rec.isManual || rec.source === 'Custom Upload') {
+              manualSet.add(rec.key);
+            }
           }
         }
+        manualArtistKeysRef.current = manualSet;
         setArtistPhotos(photoMap);
 
         const nativePlugin = getNativeFolderScannerPlugin();
@@ -1717,12 +1723,15 @@ export default function App() {
           artistName,
           photoDataUrl,
           source,
+          isManual: true,
           updatedAt: Date.now(),
         });
+        manualArtistKeysRef.current.add(key);
         setArtistPhotos((prev) => ({ ...prev, [key]: photoDataUrl }));
         showToast(`Saved photo for ${artistName}`);
       } else {
         await deleteArtistPhoto(key);
+        manualArtistKeysRef.current.delete(key);
         setArtistPhotos((prev) => {
           const next = { ...prev };
           delete next[key];
@@ -1740,61 +1749,98 @@ export default function App() {
   }, [showToast]);
 
   const handleFetchAllArtistPhotos = useCallback(
-    async (artistList: ArtistSummary[]) => {
+    async (artistList: ArtistSummary[], refreshAll = false) => {
       if (isFetchingArtistPhotos) return;
       if (typeof navigator !== 'undefined' && navigator.onLine === false) {
         showToast('Connect to the internet to fetch artist photos');
         return;
       }
 
-      const targets = artistList.filter(
-        (a) => isLookupEligibleArtist(a.name) && !artistPhotosRef.current[normalizeArtistKey(a.name)]
-      );
+      const targets = artistList.filter((a) => {
+        if (!isLookupEligibleArtist(a.name)) return false;
+        const key = normalizeArtistKey(a.name);
+        if (refreshAll) {
+          return !manualArtistKeysRef.current.has(key);
+        }
+        return !artistPhotosRef.current[key];
+      });
+
       if (targets.length === 0) {
-        showToast('All artists already have photos');
+        showToast(
+          refreshAll
+            ? 'All artist photos are custom uploads'
+            : 'All artists already have photos'
+        );
         return;
       }
 
       cancelArtistFetchRef.current = false;
       setIsFetchingArtistPhotos(true);
       let fetchedCount = 0;
+      let clearedCount = 0;
 
       try {
         for (let i = 0; i < targets.length; i++) {
           if (cancelArtistFetchRef.current) break;
           const art = targets[i];
-          setArtistPhotoProgressText(`Fetching ${i + 1} of ${targets.length}: ${art.name}`);
+          const key = normalizeArtistKey(art.name);
+          setArtistPhotoProgressText(
+            `${refreshAll ? 'Verifying' : 'Fetching'} ${i + 1} of ${targets.length}: ${art.name}`
+          );
           try {
-            const result = await fetchBestArtistPhotoDataUrl(art.name);
-            if (result && !cancelArtistFetchRef.current) {
-              const key = normalizeArtistKey(art.name);
+            const result = await fetchBestArtistPhotoDataUrl(art.name, art.tracks);
+            if (cancelArtistFetchRef.current) break;
+
+            if (result) {
               await saveArtistPhoto({
                 key,
                 artistName: art.name,
                 photoDataUrl: result.dataUrl,
                 source: result.source,
+                isManual: false,
                 updatedAt: Date.now(),
               });
               setArtistPhotos((prev) => ({ ...prev, [key]: result.dataUrl }));
               fetchedCount += 1;
+            } else if (refreshAll && artistPhotosRef.current[key]) {
+              // Old auto-fetched photo failed song-cross-referenced verification -> restore album art fallback
+              await deleteArtistPhoto(key);
+              setArtistPhotos((prev) => {
+                const next = { ...prev };
+                delete next[key];
+                return next;
+              });
+              clearedCount += 1;
             }
           } catch {
             // Continue fetching remaining artists if one fails
+          }
+
+          if (i < targets.length - 1 && !cancelArtistFetchRef.current) {
+            await new Promise((r) => window.setTimeout(r, 150));
           }
         }
 
         if (cancelArtistFetchRef.current) {
           showToast(
             fetchedCount > 0
-              ? `Stopped — saved ${fetchedCount} artist ${fetchedCount === 1 ? 'photo' : 'photos'}`
+              ? `Stopped — updated ${fetchedCount} artist ${fetchedCount === 1 ? 'photo' : 'photos'}`
               : 'Stopped artist photo fetch'
           );
-        } else if (fetchedCount > 0) {
-          showToast(
-            `Saved ${fetchedCount} of ${targets.length} artist ${
-              fetchedCount === 1 ? 'photo' : 'photos'
-            }`
-          );
+        } else if (fetchedCount > 0 || clearedCount > 0) {
+          const parts: string[] = [];
+          if (fetchedCount > 0) {
+            parts.push(
+              `saved ${fetchedCount} ${fetchedCount === 1 ? 'portrait' : 'portraits'}`
+            );
+          }
+          if (clearedCount > 0) {
+            parts.push(
+              `reset ${clearedCount} unverified to album art`
+            );
+          }
+          const summary = parts.join(', ');
+          showToast(summary.charAt(0).toUpperCase() + summary.slice(1));
         } else {
           showToast('No matching artist portraits found — tap an artist to search manually');
         }
@@ -1990,6 +2036,7 @@ export default function App() {
     await clearOfflineLibrary();
     setTracks([]);
     setPlaylists([]);
+    manualArtistKeysRef.current.clear();
     setArtistPhotos({});
     setQueueIds([]);
     setCurrentQueueIndex(-1);
@@ -2178,7 +2225,9 @@ export default function App() {
               artistPhotos={artistPhotos}
               isFetchingArtistPhotos={isFetchingArtistPhotos}
               artistPhotoProgressText={artistPhotoProgressText}
-              onFetchAllArtistPhotos={(list) => void handleFetchAllArtistPhotos(list)}
+              onFetchAllArtistPhotos={(list, refreshAll) =>
+                void handleFetchAllArtistPhotos(list, refreshAll)
+              }
               onCancelFetchArtistPhotos={handleCancelFetchArtistPhotos}
               onEditArtistPhoto={(art) => setEditingArtist(art)}
               onExportManifest={handleExportManifest}

@@ -156,7 +156,7 @@ interface LibraryViewsProps {
   artistPhotos: Record<string, string>;
   isFetchingArtistPhotos: boolean;
   artistPhotoProgressText: string | null;
-  onFetchAllArtistPhotos: (artists: ArtistSummary[]) => void;
+  onFetchAllArtistPhotos: (artists: ArtistSummary[], refreshAll?: boolean) => void;
   onCancelFetchArtistPhotos: () => void;
   onEditArtistPhoto: (artist: ArtistSummary) => void;
   onExportManifest: () => void;
@@ -302,6 +302,17 @@ export const LibraryViews: React.FC<LibraryViewsProps> = ({
   pivotContainerWidthRef.current = pivotContainerWidth;
   swipeDurationMsRef.current = swipeDurationMs;
 
+  const prevSelectedArtistRef = useRef<string | null>(null);
+  const savedArtistsScrollTopRef = useRef<number | null>(null);
+  const lastSelectedArtistNameRef = useRef<string | null>(null);
+
+  const handleSelectArtist = useCallback((artistName: string) => {
+    const mainEl = pivotSectionRef.current?.closest('main');
+    savedArtistsScrollTopRef.current = mainEl ? mainEl.scrollTop : null;
+    lastSelectedArtistNameRef.current = artistName;
+    setSelectedArtistName(artistName);
+  }, []);
+
   const resetDrilldowns = useCallback(() => {
     setSelectedAlbumKey(null);
     setSelectedArtistName(null);
@@ -350,6 +361,10 @@ export const LibraryViews: React.FC<LibraryViewsProps> = ({
     setPivotSwipeX(0);
     setIsPivotSwiping(false);
     setPivotJumpOpen(null);
+    if (activeView !== 'artists') {
+      savedArtistsScrollTopRef.current = null;
+      lastSelectedArtistNameRef.current = null;
+    }
   }, [activeView, uiTheme]);
 
   // Smooth slide-in animation ONLY when switching Metro Pivot tabs via header tap, wheel, or nav bar
@@ -404,6 +419,56 @@ export const LibraryViews: React.FC<LibraryViewsProps> = ({
       };
     }
   }, [activeView, isPivot]);
+
+  // Keep scroll at top when opening an artist subpage, and restore back to that artist when returning
+  useLayoutEffect(() => {
+    const prevArtist = prevSelectedArtistRef.current;
+    prevSelectedArtistRef.current = selectedArtistName;
+
+    const mainEl = pivotSectionRef.current?.closest('main');
+    if (prevArtist === null && selectedArtistName !== null) {
+      if (mainEl) {
+        mainEl.scrollTop = 0;
+      }
+      return;
+    }
+
+    if (prevArtist !== null && selectedArtistName === null && activeView === 'artists') {
+      const targetName = lastSelectedArtistNameRef.current ?? prevArtist;
+      const savedTop = savedArtistsScrollTopRef.current;
+      savedArtistsScrollTopRef.current = null;
+      lastSelectedArtistNameRef.current = null;
+
+      if (mainEl && savedTop !== null) {
+        mainEl.scrollTop = savedTop;
+      }
+
+      const targetKey = normalizeArtistKey(targetName);
+      const scopeEl = pivotTapEnterRef.current ?? pivotSectionRef.current;
+      const artistEl = scopeEl
+        ? Array.from(scopeEl.querySelectorAll<HTMLElement>('[data-artist-item]')).find(
+            (el) => el.dataset.artistItem === targetKey
+          )
+        : undefined;
+
+      if (artistEl) {
+        if (!mainEl || savedTop === null) {
+          artistEl.scrollIntoView({ block: 'center', behavior: 'auto' });
+        } else {
+          const containerRect = mainEl.getBoundingClientRect();
+          const elRect = artistEl.getBoundingClientRect();
+          const topMargin = isPivot ? 108 : 16;
+          const bottomMargin = 96;
+          if (
+            elRect.top < containerRect.top + topMargin ||
+            elRect.bottom > containerRect.bottom - bottomMargin
+          ) {
+            artistEl.scrollIntoView({ block: 'center', behavior: 'auto' });
+          }
+        }
+      }
+    }
+  }, [selectedArtistName, activeView, isPivot]);
 
   const filteredSongs = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -577,6 +642,14 @@ export const LibraryViews: React.FC<LibraryViewsProps> = ({
     () =>
       artists.filter(
         (a) => isLookupEligibleArtist(a.name) && !artistPhotos[normalizeArtistKey(a.name)]
+      ).length,
+    [artists, artistPhotos]
+  );
+
+  const cachedArtistPhotoCount = useMemo(
+    () =>
+      artists.filter(
+        (a) => isLookupEligibleArtist(a.name) && Boolean(artistPhotos[normalizeArtistKey(a.name)])
       ).length,
     [artists, artistPhotos]
   );
@@ -1637,19 +1710,30 @@ onFetchMetadata={() => onFetchTrackMetadata(trk)}
                         <span>Stop</span>
                       </button>
                     ) : (
-                      <button
-                        type="button"
-                        onClick={() => onFetchAllArtistPhotos(artists)}
-                        disabled={missingArtistPhotoCount === 0}
-                        className="min-h-[44px] px-3.5 rounded-none bg-black/[0.05] dark:bg-white/[0.08] hover:bg-black/[0.09] dark:hover:bg-white/[0.14] disabled:opacity-50 border border-zinc-300 dark:border-white/20 text-xs font-semibold text-zinc-900 dark:text-white inline-flex items-center gap-2 transition-colors whitespace-nowrap"
-                      >
-                        <Sparkles className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
-                        <span>
-                          {missingArtistPhotoCount > 0
-                            ? `Fetch Photos (${missingArtistPhotoCount})`
-                            : 'Photos Cached'}
-                        </span>
-                      </button>
+                      <div className="flex items-center gap-2">
+                        {missingArtistPhotoCount > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => onFetchAllArtistPhotos(artists, false)}
+                            className="min-h-[44px] px-3.5 rounded-none bg-black/[0.05] dark:bg-white/[0.08] hover:bg-black/[0.09] dark:hover:bg-white/[0.14] border border-zinc-300 dark:border-white/20 text-xs font-semibold text-zinc-900 dark:text-white inline-flex items-center gap-2 transition-colors whitespace-nowrap"
+                          >
+                            <Sparkles className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
+                            <span>{`Fetch Photos (${missingArtistPhotoCount})`}</span>
+                          </button>
+                        )}
+                        {cachedArtistPhotoCount > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => onFetchAllArtistPhotos(artists, true)}
+                            className="min-h-[44px] px-3.5 rounded-none bg-black/[0.05] dark:bg-white/[0.08] hover:bg-black/[0.09] dark:hover:bg-white/[0.14] border border-zinc-300 dark:border-white/20 text-xs font-semibold text-zinc-900 dark:text-white inline-flex items-center gap-2 transition-colors whitespace-nowrap"
+                          >
+                            <RefreshCw className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
+                            <span>
+                              {missingArtistPhotoCount > 0 ? 'Re-verify' : 'Refresh Photos'}
+                            </span>
+                          </button>
+                        )}
+                      </div>
                     )}
                   </div>
                 )}
@@ -1672,12 +1756,14 @@ onFetchMetadata={() => onFetchTrackMetadata(trk)}
                     <div className="space-y-3">
                       {group.items.map((art) => {
                         const containsActiveTrack = art.tracks.some((t) => t.id === currentTrackId);
-                        const customPhoto = artistPhotos[normalizeArtistKey(art.name)];
+                        const artistKey = normalizeArtistKey(art.name);
+                        const customPhoto = artistPhotos[artistKey];
                         return (
                           <button
                             key={art.name}
                             type="button"
-                            onClick={() => setSelectedArtistName(art.name)}
+                            data-artist-item={!isPreview ? artistKey : undefined}
+                            onClick={() => handleSelectArtist(art.name)}
                             className="w-full flex items-center gap-4 py-1 text-left group"
                           >
                             <div className="relative w-14 h-14 shrink-0">
@@ -1741,19 +1827,30 @@ onFetchMetadata={() => onFetchTrackMetadata(trk)}
                         <span>Stop Fetching</span>
                       </button>
                     ) : (
-                      <button
-                        type="button"
-                        onClick={() => onFetchAllArtistPhotos(artists)}
-                        disabled={missingArtistPhotoCount === 0}
-                        className="min-h-[44px] px-4 rounded-xl bg-white dark:bg-[#111318] hover:bg-zinc-50 dark:hover:bg-[#161922] disabled:opacity-50 border border-zinc-200 dark:border-white/[0.08] text-xs font-semibold text-zinc-900 dark:text-white inline-flex items-center gap-2 transition-colors whitespace-nowrap"
-                      >
-                        <Sparkles className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
-                        <span>
-                          {missingArtistPhotoCount > 0
-                            ? `Fetch Photos (${missingArtistPhotoCount})`
-                            : 'All Photos Cached'}
-                        </span>
-                      </button>
+                      <div className="flex flex-wrap items-center gap-2">
+                        {missingArtistPhotoCount > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => onFetchAllArtistPhotos(artists, false)}
+                            className="min-h-[44px] px-4 rounded-xl bg-white dark:bg-[#111318] hover:bg-zinc-50 dark:hover:bg-[#161922] border border-zinc-200 dark:border-white/[0.08] text-xs font-semibold text-zinc-900 dark:text-white inline-flex items-center gap-2 transition-colors whitespace-nowrap"
+                          >
+                            <Sparkles className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
+                            <span>{`Fetch Photos (${missingArtistPhotoCount})`}</span>
+                          </button>
+                        )}
+                        {cachedArtistPhotoCount > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => onFetchAllArtistPhotos(artists, true)}
+                            className="min-h-[44px] px-4 rounded-xl bg-white dark:bg-[#111318] hover:bg-zinc-50 dark:hover:bg-[#161922] border border-zinc-200 dark:border-white/[0.08] text-xs font-semibold text-zinc-900 dark:text-white inline-flex items-center gap-2 transition-colors whitespace-nowrap"
+                          >
+                            <RefreshCw className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
+                            <span>
+                              {missingArtistPhotoCount > 0 ? 'Re-verify' : 'Refresh Photos'}
+                            </span>
+                          </button>
+                        )}
+                      </div>
                     )}
                   </div>
                 )}
@@ -1761,12 +1858,14 @@ onFetchMetadata={() => onFetchTrackMetadata(trk)}
 
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                 {artists.map((art) => {
-                  const customPhoto = artistPhotos[normalizeArtistKey(art.name)];
+                  const artistKey = normalizeArtistKey(art.name);
+                  const customPhoto = artistPhotos[artistKey];
                   return (
                     <button
                       key={art.name}
                       type="button"
-                      onClick={() => setSelectedArtistName(art.name)}
+                      data-artist-item={!isPreview ? artistKey : undefined}
+                      onClick={() => handleSelectArtist(art.name)}
                       className="flex items-center gap-4 p-3.5 rounded-2xl bg-white dark:bg-[#111318] border border-zinc-200 dark:border-white/[0.06] hover:border-zinc-300 dark:hover:border-white/15 hover:bg-zinc-50 dark:hover:bg-[#161922] text-left transition-colors"
                     >
                       <CoverArt
