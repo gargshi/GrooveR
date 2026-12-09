@@ -1,8 +1,5 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Plus, Search, Settings, SlidersHorizontal, X } from 'lucide-react';
 import { LibraryView } from '../types/music';
-import { OfflineIndicator } from './OfflineIndicator';
-import { PWAInstallButton } from './PWAInstallButton';
 
 export const PIVOT_TABS: Array<{ id: LibraryView; label: string }> = [
   { id: 'albums', label: 'albums' },
@@ -19,18 +16,11 @@ interface PivotHeaderProps {
   swipeOffsetX: number;
   isSwiping: boolean;
   containerWidth: number;
-  searchOpen: boolean;
-  searchQuery: string;
   isInDrilldown?: boolean;
   skipHeaderSlide?: boolean;
   swipeDurationMs?: number;
-  onToggleSearch: () => void;
-  onSearchChange: (q: string) => void;
   onSelectView: (view: LibraryView) => void;
   onResetDrilldown?: () => void;
-  onOpenEq: () => void;
-  onOpenSettings: () => void;
-  onImportFiles: () => void;
 }
 
 const TOTAL_TABS = PIVOT_TABS.length;
@@ -41,18 +31,11 @@ export const PivotHeader: React.FC<PivotHeaderProps> = ({
   swipeOffsetX,
   isSwiping,
   containerWidth,
-  searchOpen,
-  searchQuery,
   isInDrilldown = false,
   skipHeaderSlide = false,
   swipeDurationMs = 460,
-  onToggleSearch,
-  onSearchChange,
   onSelectView,
   onResetDrilldown,
-  onOpenEq,
-  onOpenSettings,
-  onImportFiles,
 }) => {
   const activeIdx = Math.max(
     0,
@@ -125,7 +108,7 @@ export const PivotHeader: React.FC<PivotHeaderProps> = ({
     });
   }, [activeIdx, skipHeaderSlide]);
 
-  // Silently re-center slotIndex into the middle cycle [5..9] after wrap animation completes
+  // Silently re-center slotIndex into the middle cycle after wrap animation completes
   useEffect(() => {
     if (slotIndex >= TOTAL_TABS && slotIndex < TOTAL_TABS * 2) return;
     const timer = window.setTimeout(() => {
@@ -167,57 +150,7 @@ export const PivotHeader: React.FC<PivotHeaderProps> = ({
   const opacityDurationMs = Math.round(swipeDurationMs * 0.78);
 
   return (
-    <header className="sticky top-0 z-30 -mx-4 sm:-mx-8 px-4 sm:px-8 pt-4 sm:pt-5 pb-2 bg-white/95 dark:bg-black/95 backdrop-blur-md space-y-2 select-none">
-      {/* Top Bar: MUSIC title + utility actions */}
-      <div className="flex items-center justify-between gap-3">
-        <span className="text-xs font-bold tracking-[0.18em] uppercase text-zinc-900 dark:text-white">
-          MUSIC
-        </span>
-
-        <div className="flex items-center gap-1" data-no-pivot-swipe="true">
-          <div className="hidden sm:flex items-center mr-1">
-            <OfflineIndicator />
-          </div>
-          <PWAInstallButton compact />
-          <button
-            type="button"
-            onClick={onToggleSearch}
-            className={`min-h-[42px] min-w-[42px] flex items-center justify-center transition-colors ${
-              searchOpen || searchQuery
-                ? 'text-[var(--accent-primary)]'
-                : 'text-zinc-600 hover:text-zinc-900 dark:text-zinc-300 dark:hover:text-white'
-            }`}
-            aria-label={searchOpen ? 'Close search' : 'Search library'}
-          >
-            {searchOpen ? <X className="w-4 h-4" /> : <Search className="w-4 h-4" />}
-          </button>
-          <button
-            type="button"
-            onClick={onOpenEq}
-            className="min-h-[42px] min-w-[42px] flex items-center justify-center text-zinc-600 hover:text-zinc-900 dark:text-zinc-300 dark:hover:text-white transition-colors lg:hidden"
-            aria-label="Open equalizer"
-          >
-            <SlidersHorizontal className="w-4 h-4 text-[var(--accent-primary)]" />
-          </button>
-          <button
-            type="button"
-            onClick={onOpenSettings}
-            className="min-h-[42px] min-w-[42px] flex items-center justify-center text-zinc-600 hover:text-zinc-900 dark:text-zinc-300 dark:hover:text-white transition-colors"
-            aria-label="Open settings"
-          >
-            <Settings className="w-4 h-4" />
-          </button>
-          <button
-            type="button"
-            onClick={onImportFiles}
-            className="min-h-[42px] min-w-[42px] flex items-center justify-center text-zinc-900 dark:text-white hover:text-[var(--accent-primary)] transition-colors"
-            aria-label="Add music files"
-          >
-            <Plus className="w-5 h-5" />
-          </button>
-        </div>
-      </div>
-
+    <header className="sticky top-0 z-30 -mx-4 sm:-mx-8 px-4 sm:px-8 pt-3 sm:pt-4 pb-2 bg-white/95 dark:bg-black/95 backdrop-blur-md select-none">
       {/* Panoramic Lowercase Pivot Header Strip */}
       <div
         onWheel={handleHeaderWheel}
@@ -279,23 +212,6 @@ export const PivotHeader: React.FC<PivotHeaderProps> = ({
           })}
         </div>
       </div>
-
-      {/* Collapsible Metro Search Input */}
-      {(searchOpen || searchQuery.length > 0) && (
-        <div className="pt-1 pb-1">
-          <div className="relative">
-            <Search className="w-4 h-4 text-zinc-500 dark:text-zinc-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              type="search"
-              value={searchQuery}
-              onChange={(e) => onSearchChange(e.target.value)}
-              placeholder="Search albums, songs, artists..."
-              autoFocus={searchOpen}
-              className="w-full min-h-[42px] pl-10 pr-4 bg-white dark:bg-black border-2 border-zinc-300 dark:border-white/25 text-sm text-zinc-900 dark:text-white placeholder:text-zinc-500 focus:outline-none focus:border-[var(--accent-primary)]"
-            />
-          </div>
-        </div>
-      )}
     </header>
   );
 };

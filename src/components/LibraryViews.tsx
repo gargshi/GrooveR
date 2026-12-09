@@ -268,6 +268,10 @@ export const LibraryViews: React.FC<LibraryViewsProps> = ({
   const isPivot = uiTheme === 'pivot';
   const swipeDurationMs = getSwipeDurationMs(swipeSpeed);
   const [searchQuery, setSearchQuery] = useState('');
+  const [pivotSongsSearch, setPivotSongsSearch] = useState('');
+  const [pivotAlbumsSearch, setPivotAlbumsSearch] = useState('');
+  const [pivotPlaylistsSearch, setPivotPlaylistsSearch] = useState('');
+  const [pivotArtistsSearch, setPivotArtistsSearch] = useState('');
   const [songFilter, setSongFilter] = useState<SongFilter>('all');
   const [sortField, setSortField] = useState<SortField>('addedAt');
   const [sortDir, setSortDir] = useState<SortDirection>('desc');
@@ -313,7 +317,6 @@ export const LibraryViews: React.FC<LibraryViewsProps> = ({
   } | null>(null);
   const [skipHeaderSlide, setSkipHeaderSlide] = useState(false);
   const [pivotContainerWidth, setPivotContainerWidth] = useState(390);
-  const [pivotSearchOpen, setPivotSearchOpen] = useState(false);
   const [pivotJumpOpen, setPivotJumpOpen] = useState<'albums' | 'songs' | 'artists' | null>(null);
   const pivotSectionRef = useRef<HTMLDivElement | null>(null);
   const pivotTapEnterRef = useRef<HTMLDivElement | null>(null);
@@ -503,8 +506,13 @@ export const LibraryViews: React.FC<LibraryViewsProps> = ({
     }
   }, [selectedArtistName, activeView, isPivot]);
 
+  const activeSongsQuery = isPivot ? pivotSongsSearch : searchQuery;
+  const activeAlbumsQuery = isPivot ? pivotAlbumsSearch : searchQuery;
+  const activeArtistsQuery = isPivot ? pivotArtistsSearch : searchQuery;
+  const activePlaylistsQuery = isPivot ? pivotPlaylistsSearch : '';
+
   const filteredSongs = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const q = activeSongsQuery.trim().toLowerCase();
     let list = tracks.filter((t) => {
       if (songFilter === 'favorites' && !t.isFavorite) return false;
       if (songFilter === 'lossless' && !isLosslessFormat(t.format)) return false;
@@ -529,7 +537,7 @@ export const LibraryViews: React.FC<LibraryViewsProps> = ({
     });
 
     return list;
-  }, [tracks, searchQuery, songFilter, sortField, sortDir]);
+  }, [tracks, activeSongsQuery, songFilter, sortField, sortDir]);
 
   const albums = useMemo<AlbumSummary[]>(() => {
     const map = new Map<
@@ -548,7 +556,7 @@ export const LibraryViews: React.FC<LibraryViewsProps> = ({
         trackArtistKeys: Set<string>;
       }
     >();
-    const q = searchQuery.trim().toLowerCase();
+    const q = activeAlbumsQuery.trim().toLowerCase();
 
     for (const trk of tracks) {
       const albumTitle = (trk.album || 'Local Collection').trim() || 'Local Collection';
@@ -632,14 +640,27 @@ export const LibraryViews: React.FC<LibraryViewsProps> = ({
           a.tracks.some((t) => t.artist.toLowerCase().includes(q))
       )
       .sort((a, b) => a.album.localeCompare(b.album));
-  }, [tracks, searchQuery]);
+  }, [tracks, activeAlbumsQuery]);
 
   const allArtists = useMemo<ArtistSummary[]>(() => buildArtistSummaries(tracks), [tracks]);
 
   const artists = useMemo<ArtistSummary[]>(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const q = activeArtistsQuery.trim().toLowerCase();
     return q ? allArtists.filter((a) => a.name.toLowerCase().includes(q)) : allArtists;
-  }, [allArtists, searchQuery]);
+  }, [allArtists, activeArtistsQuery]);
+
+  const filteredPlaylists = useMemo(() => {
+    const q = activePlaylistsQuery.trim().toLowerCase();
+    if (!q) return playlists;
+    return playlists.filter((pl) => {
+      const smartDesc = pl.isSmart && pl.smartRules ? describeSmartRules(pl.smartRules) : '';
+      return (
+        pl.name.toLowerCase().includes(q) ||
+        (pl.description || '').toLowerCase().includes(q) ||
+        smartDesc.toLowerCase().includes(q)
+      );
+    });
+  }, [playlists, activePlaylistsQuery]);
 
   const missingArtistPhotoCount = useMemo(
     () =>
@@ -695,11 +716,6 @@ export const LibraryViews: React.FC<LibraryViewsProps> = ({
         setPivotJumpOpen(null);
         return true;
       }
-      if (pivotSearchOpen) {
-        setPivotSearchOpen(false);
-        setSearchQuery('');
-        return true;
-      }
       if (activeView === 'albums' && activeAlbum) {
         setSelectedAlbumKey(null);
         return true;
@@ -716,6 +732,24 @@ export const LibraryViews: React.FC<LibraryViewsProps> = ({
         setSelectedSmartMix(null);
         return true;
       }
+      if (isPivot) {
+        if (activeView === 'albums' && pivotAlbumsSearch) {
+          setPivotAlbumsSearch('');
+          return true;
+        }
+        if (activeView === 'songs' && pivotSongsSearch) {
+          setPivotSongsSearch('');
+          return true;
+        }
+        if (activeView === 'playlists' && pivotPlaylistsSearch) {
+          setPivotPlaylistsSearch('');
+          return true;
+        }
+        if (activeView === 'artists' && pivotArtistsSearch) {
+          setPivotArtistsSearch('');
+          return true;
+        }
+      }
       if (activeView === 'offline' && confirmClear) {
         setConfirmClear(false);
         return true;
@@ -730,7 +764,11 @@ export const LibraryViews: React.FC<LibraryViewsProps> = ({
   }, [
     backHandlerRef,
     pivotJumpOpen,
-    pivotSearchOpen,
+    isPivot,
+    pivotAlbumsSearch,
+    pivotSongsSearch,
+    pivotPlaylistsSearch,
+    pivotArtistsSearch,
     activeView,
     activeAlbum,
     activeArtist,
@@ -997,21 +1035,14 @@ export const LibraryViews: React.FC<LibraryViewsProps> = ({
             swipeOffsetX={pivotSwipeX}
             isSwiping={isPivotSwiping}
             containerWidth={pivotContainerWidth}
-            searchOpen={pivotSearchOpen}
-            searchQuery={searchQuery}
             isInDrilldown={isInDrilldown}
             skipHeaderSlide={skipHeaderSlide}
             swipeDurationMs={swipeDurationMs}
-            onToggleSearch={() => setPivotSearchOpen((v) => !v)}
-            onSearchChange={setSearchQuery}
             onSelectView={(v) => {
               resetDrilldowns();
               onSelectView(v);
             }}
             onResetDrilldown={resetDrilldowns}
-            onOpenEq={onOpenEq}
-            onOpenSettings={onOpenSettings}
-            onImportFiles={onImportFiles}
           />
         ) : (
           <div className="flex items-center justify-between gap-4 lg:hidden">
@@ -1132,11 +1163,48 @@ export const LibraryViews: React.FC<LibraryViewsProps> = ({
       ? pivotSwipeX - pivotContainerWidth
       : 0;
 
+  const renderPivotSectionSearch = (
+    value: string,
+    onChange: (next: string) => void,
+    placeholder: string,
+    ariaLabel: string
+  ) => (
+    <div className="relative" data-no-pivot-swipe="true">
+      <Search className="w-4 h-4 text-zinc-500 dark:text-zinc-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+      <input
+        type="text"
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder={placeholder}
+        aria-label={ariaLabel}
+        className="w-full min-h-[42px] pl-10 pr-10 rounded-none bg-white dark:bg-black border border-zinc-300 dark:border-white/25 text-sm text-zinc-900 dark:text-white placeholder:text-zinc-500 focus:outline-none focus:border-[var(--accent-primary)]"
+      />
+      {value.length > 0 && (
+        <button
+          type="button"
+          onClick={() => onChange('')}
+          aria-label={`Clear ${ariaLabel.toLowerCase()}`}
+          className="min-h-[38px] min-w-[38px] flex items-center justify-center absolute right-1 top-1/2 -translate-y-1/2 text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white"
+        >
+          <X className="w-4 h-4" />
+        </button>
+      )}
+    </div>
+  );
+
   const renderTabView = (view: LibraryView, isPreview = false) => (
     <>
       {/* SONGS VIEW */}
       {view === 'songs' && (
         <section className="space-y-3">
+          {isPivot &&
+            renderPivotSectionSearch(
+              pivotSongsSearch,
+              setPivotSongsSearch,
+              'Search songs, artists, albums, or genres...',
+              'Search songs'
+            )}
+
           {/* Summary & Primary Playback Actions */}
           <div className="flex flex-wrap items-center justify-between gap-2.5">
             <div className="min-w-0">
@@ -1301,6 +1369,17 @@ export const LibraryViews: React.FC<LibraryViewsProps> = ({
               <p className="text-xs text-zinc-500 mt-1">
                 Try clearing your search or switching filters.
               </p>
+              {activeSongsQuery.trim().length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => (isPivot ? setPivotSongsSearch('') : setSearchQuery(''))}
+                  className={`mt-4 min-h-[38px] px-4 bg-black/[0.05] dark:bg-white/[0.08] border border-zinc-300 dark:border-white/15 text-xs font-semibold text-zinc-900 dark:text-white ${
+                    isPivot ? 'rounded-none' : 'rounded-xl'
+                  }`}
+                >
+                  Clear search
+                </button>
+              )}
             </div>
           ) : songsDisplayMode === 'deck' ? (
             <SongDeckView
@@ -1505,12 +1584,28 @@ onFetchMetadata={() => onFetchTrackMetadata(trk)}
               </div>
             </div>
           ) : isPivot ? (
-            albums.length === 0 ? (
-              <div className="py-16 text-center border border-zinc-200 dark:border-white/15 bg-white dark:bg-black">
-                <p className="text-sm font-medium text-zinc-700 dark:text-zinc-300">No albums match</p>
-              </div>
-            ) : (
-              <div className="space-y-5">
+            <div className="space-y-4">
+              {renderPivotSectionSearch(
+                pivotAlbumsSearch,
+                setPivotAlbumsSearch,
+                'Search albums or artists...',
+                'Search albums'
+              )}
+              {albums.length === 0 ? (
+                <div className="py-16 text-center border border-zinc-200 dark:border-white/15 bg-white dark:bg-black">
+                  <p className="text-sm font-medium text-zinc-700 dark:text-zinc-300">No albums match</p>
+                  {pivotAlbumsSearch.trim().length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setPivotAlbumsSearch('')}
+                      className="mt-4 min-h-[38px] px-4 rounded-none bg-black/[0.05] dark:bg-white/[0.08] border border-zinc-300 dark:border-white/20 text-xs font-semibold text-zinc-900 dark:text-white"
+                    >
+                      Clear search
+                    </button>
+                  )}
+                </div>
+              ) : (
+                <div className="space-y-5">
                 {pivotAlbumGroups.map((group) => (
                   <div
                     key={group.letter}
@@ -1567,8 +1662,9 @@ onFetchMetadata={() => onFetchTrackMetadata(trk)}
                     </div>
                   </div>
                 ))}
-              </div>
-            )
+                </div>
+              )}
+            </div>
           ) : (
             <>
               <div>
@@ -1706,12 +1802,28 @@ onFetchMetadata={() => onFetchTrackMetadata(trk)}
               );
             })()
           ) : isPivot ? (
-            artists.length === 0 ? (
-              <div className="py-16 text-center border border-zinc-200 dark:border-white/15 bg-white dark:bg-black">
-                <p className="text-sm font-medium text-zinc-700 dark:text-zinc-300">No artists match</p>
-              </div>
-            ) : (
-              <div className="space-y-5">
+            <div className="space-y-4">
+              {renderPivotSectionSearch(
+                pivotArtistsSearch,
+                setPivotArtistsSearch,
+                'Search artists...',
+                'Search artists'
+              )}
+              {artists.length === 0 ? (
+                <div className="py-16 text-center border border-zinc-200 dark:border-white/15 bg-white dark:bg-black">
+                  <p className="text-sm font-medium text-zinc-700 dark:text-zinc-300">No artists match</p>
+                  {pivotArtistsSearch.trim().length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setPivotArtistsSearch('')}
+                      className="mt-4 min-h-[38px] px-4 rounded-none bg-black/[0.05] dark:bg-white/[0.08] border border-zinc-300 dark:border-white/20 text-xs font-semibold text-zinc-900 dark:text-white"
+                    >
+                      Clear search
+                    </button>
+                  )}
+                </div>
+              ) : (
+                <div className="space-y-5">
                 {!isPreview && (
                   <div className="flex items-center justify-between gap-2 pb-2 border-b border-zinc-200 dark:border-white/15">
                     <p className="text-xs font-mono-nums text-zinc-500 dark:text-zinc-400 truncate">
@@ -1905,8 +2017,9 @@ onFetchMetadata={() => onFetchTrackMetadata(trk)}
                     )}
                   </div>
                 ))}
-              </div>
-            )
+                </div>
+              )}
+            </div>
           ) : (
             <>
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -2307,182 +2420,227 @@ onFetchMetadata={() => onFetchTrackMetadata(trk)}
               </div>
             </div>
           ) : (
-            <>
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  {!isPivot && (
-                    <h1 className="font-display text-2xl sm:text-3xl font-bold text-zinc-900 dark:text-white tracking-tight">
-                      Playlists
-                    </h1>
-                  )}
-                  <p className={`text-xs sm:text-sm text-zinc-500 dark:text-zinc-400 ${isPivot ? '' : 'mt-1'}`}>
-                    Smart offline mixes and custom collections
-                  </p>
-                </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => onOpenSmartPlaylistModal()}
-                    className={`min-h-[44px] px-4 bg-[var(--accent-tint)] hover:brightness-110 border border-[var(--accent-border)] text-[var(--accent-soft)] text-xs font-semibold inline-flex items-center gap-2 whitespace-nowrap transition-colors ${
-                      isPivot ? 'rounded-none' : 'rounded-xl'
-                    }`}
-                  >
-                    <Sparkles className="w-4 h-4" />
-                    <span>Generate Smart Playlist</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={onCreatePlaylist}
-                    className={`min-h-[44px] px-4 bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-[var(--accent-contrast)] text-xs font-semibold inline-flex items-center gap-2 whitespace-nowrap transition-colors ${
-                      isPivot ? 'rounded-none' : 'rounded-xl'
-                    }`}
-                  >
-                    <Plus className="w-4 h-4" />
-                    <span>New Playlist</span>
-                  </button>
-                </div>
-              </div>
+            (() => {
+              const pq = activePlaylistsQuery.trim().toLowerCase();
+              const showFavoritesMix = !pq || 'favorites mix'.includes(pq);
+              const showRecentMix = !pq || 'recently added'.includes(pq);
+              const showMostPlayedMix = !pq || 'most played'.includes(pq);
+              const hasVisibleSmartMix = showFavoritesMix || showRecentMix || showMostPlayedMix;
 
-              {/* Smart Mixes */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <button
-                  type="button"
-                  onClick={() => setSelectedSmartMix('favorites')}
-                  className={`p-4 border text-left transition-colors space-y-2 ${
-                    isPivot
-                      ? 'rounded-none bg-white dark:bg-black border-zinc-200 dark:border-white/15 hover:border-[var(--accent-primary)]'
-                      : 'rounded-2xl bg-white dark:bg-[#111318] border-zinc-200 dark:border-white/[0.07] hover:border-zinc-300 dark:hover:border-white/20'
-                  }`}
-                >
-                  <Heart className="w-5 h-5 text-[var(--accent-primary)]" />
-                  <div>
-                    <p className="text-sm font-semibold text-zinc-900 dark:text-white">Favorites Mix</p>
-                    <p className="text-xs text-zinc-500 dark:text-zinc-400 font-mono-nums mt-0.5">
-                      {tracks.filter((t) => t.isFavorite).length} tracks
-                    </p>
-                  </div>
-                </button>
+              return (
+                <>
+                  {isPivot &&
+                    renderPivotSectionSearch(
+                      pivotPlaylistsSearch,
+                      setPivotPlaylistsSearch,
+                      'Search playlists & smart mixes...',
+                      'Search playlists'
+                    )}
 
-                <button
-                  type="button"
-                  onClick={() => setSelectedSmartMix('recent')}
-                  className={`p-4 border text-left transition-colors space-y-2 ${
-                    isPivot
-                      ? 'rounded-none bg-white dark:bg-black border-zinc-200 dark:border-white/15 hover:border-[var(--accent-primary)]'
-                      : 'rounded-2xl bg-white dark:bg-[#111318] border-zinc-200 dark:border-white/[0.07] hover:border-zinc-300 dark:hover:border-white/20'
-                  }`}
-                >
-                  <ListMusic className="w-5 h-5 text-emerald-500 dark:text-emerald-400" />
-                  <div>
-                    <p className="text-sm font-semibold text-zinc-900 dark:text-white">Recently Added</p>
-                    <p className="text-xs text-zinc-500 dark:text-zinc-400 font-mono-nums mt-0.5">
-                      Latest {Math.min(25, tracks.length)} imports
-                    </p>
-                  </div>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setSelectedSmartMix('most-played')}
-                  className={`p-4 border text-left transition-colors space-y-2 ${
-                    isPivot
-                      ? 'rounded-none bg-white dark:bg-black border-zinc-200 dark:border-white/15 hover:border-[var(--accent-primary)]'
-                      : 'rounded-2xl bg-white dark:bg-[#111318] border-zinc-200 dark:border-white/[0.07] hover:border-zinc-300 dark:hover:border-white/20'
-                  }`}
-                >
-                  <Play className="w-5 h-5 text-amber-500 dark:text-amber-400" />
-                  <div>
-                    <p className="text-sm font-semibold text-zinc-900 dark:text-white">Most Played</p>
-                    <p className="text-xs text-zinc-500 dark:text-zinc-400 font-mono-nums mt-0.5">
-                      Top rotation offline
-                    </p>
-                  </div>
-                </button>
-              </div>
-
-              {/* Saved Smart & Custom Playlists */}
-              <div className="space-y-3">
-                <h2 className="font-display text-base font-semibold text-zinc-800 dark:text-zinc-200">
-                  Your Playlists
-                </h2>
-                {playlists.length === 0 ? (
-                  <div
-                    className={`p-8 border text-center ${
-                      isPivot
-                        ? 'rounded-none bg-white dark:bg-black border-zinc-200 dark:border-white/15'
-                        : 'rounded-2xl bg-white dark:bg-[#111318] border-zinc-200 dark:border-white/[0.06]'
-                    }`}
-                  >
-                    <p className="text-sm text-zinc-600 dark:text-zinc-300">No custom or smart playlists saved yet</p>
-                    <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      {!isPivot && (
+                        <h1 className="font-display text-2xl sm:text-3xl font-bold text-zinc-900 dark:text-white tracking-tight">
+                          Playlists
+                        </h1>
+                      )}
+                      <p className={`text-xs sm:text-sm text-zinc-500 dark:text-zinc-400 ${isPivot ? '' : 'mt-1'}`}>
+                        Smart offline mixes and custom collections
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
                       <button
                         type="button"
                         onClick={() => onOpenSmartPlaylistModal()}
-                        className={`min-h-[40px] px-4 bg-[var(--accent-tint)] border border-[var(--accent-border)] text-xs font-medium text-[var(--accent-soft)] inline-flex items-center gap-1.5 ${
+                        className={`min-h-[44px] px-4 bg-[var(--accent-tint)] hover:brightness-110 border border-[var(--accent-border)] text-[var(--accent-soft)] text-xs font-semibold inline-flex items-center gap-2 whitespace-nowrap transition-colors ${
                           isPivot ? 'rounded-none' : 'rounded-xl'
                         }`}
                       >
-                        <Sparkles className="w-3.5 h-3.5" />
+                        <Sparkles className="w-4 h-4" />
                         <span>Generate Smart Playlist</span>
                       </button>
                       <button
                         type="button"
                         onClick={onCreatePlaylist}
-                        className={`min-h-[40px] px-4 bg-zinc-200/80 dark:bg-white/[0.06] hover:bg-zinc-300/80 dark:hover:bg-white/[0.1] text-xs font-medium text-zinc-900 dark:text-white ${
+                        className={`min-h-[44px] px-4 bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-[var(--accent-contrast)] text-xs font-semibold inline-flex items-center gap-2 whitespace-nowrap transition-colors ${
                           isPivot ? 'rounded-none' : 'rounded-xl'
                         }`}
                       >
-                        Create blank playlist
+                        <Plus className="w-4 h-4" />
+                        <span>New Playlist</span>
                       </button>
                     </div>
                   </div>
-                ) : (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                    {playlists.map((pl) => {
-                      const plTracks = resolvePlaylistTracks(pl, tracks);
-                      const firstTrack = plTracks[0];
-                      return (
+
+                  {/* Smart Mixes */}
+                  {hasVisibleSmartMix && (
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                      {showFavoritesMix && (
                         <button
-                          key={pl.id}
                           type="button"
-                          onClick={() => onSelectPlaylist(pl.id)}
-                          className={`flex items-center gap-3.5 p-3.5 border text-left transition-colors ${
+                          onClick={() => setSelectedSmartMix('favorites')}
+                          className={`p-4 border text-left transition-colors space-y-2 ${
                             isPivot
                               ? 'rounded-none bg-white dark:bg-black border-zinc-200 dark:border-white/15 hover:border-[var(--accent-primary)]'
-                              : 'rounded-2xl bg-white dark:bg-[#111318] border-zinc-200 dark:border-white/[0.06] hover:border-zinc-300 dark:hover:border-white/20'
+                              : 'rounded-2xl bg-white dark:bg-[#111318] border-zinc-200 dark:border-white/[0.07] hover:border-zinc-300 dark:hover:border-white/20'
                           }`}
                         >
-                          <CoverArt
-                            src={firstTrack?.coverArt}
-                            alt={pl.name}
-                            className={`w-14 h-14 ${isPivot ? 'rounded-none' : 'rounded-xl'}`}
-                            iconSize="w-6 h-6"
-                          />
-                          <div className="min-w-0 flex-1">
-                            <div className="flex items-center gap-1.5 min-w-0">
-                              {pl.isSmart && (
-                                <Sparkles className="w-3.5 h-3.5 text-[var(--accent-primary)] shrink-0" />
-                              )}
-                              <p className="text-sm font-semibold text-zinc-900 dark:text-white truncate">{pl.name}</p>
-                            </div>
-                            <p className="text-xs text-zinc-500 dark:text-zinc-400 truncate mt-0.5">
-                              {pl.description ||
-                                (pl.isSmart && pl.smartRules
-                                  ? describeSmartRules(pl.smartRules)
-                                  : 'Offline playlist')}
-                            </p>
-                            <p className="text-[11px] font-mono-nums text-zinc-500 mt-1">
-                              {plTracks.length} {plTracks.length === 1 ? 'track' : 'tracks'}
-                              {pl.isSmart ? ' · Auto-updated' : ''}
+                          <Heart className="w-5 h-5 text-[var(--accent-primary)]" />
+                          <div>
+                            <p className="text-sm font-semibold text-zinc-900 dark:text-white">Favorites Mix</p>
+                            <p className="text-xs text-zinc-500 dark:text-zinc-400 font-mono-nums mt-0.5">
+                              {tracks.filter((t) => t.isFavorite).length} tracks
                             </p>
                           </div>
                         </button>
-                      );
-                    })}
+                      )}
+
+                      {showRecentMix && (
+                        <button
+                          type="button"
+                          onClick={() => setSelectedSmartMix('recent')}
+                          className={`p-4 border text-left transition-colors space-y-2 ${
+                            isPivot
+                              ? 'rounded-none bg-white dark:bg-black border-zinc-200 dark:border-white/15 hover:border-[var(--accent-primary)]'
+                              : 'rounded-2xl bg-white dark:bg-[#111318] border-zinc-200 dark:border-white/[0.07] hover:border-zinc-300 dark:hover:border-white/20'
+                          }`}
+                        >
+                          <ListMusic className="w-5 h-5 text-emerald-500 dark:text-emerald-400" />
+                          <div>
+                            <p className="text-sm font-semibold text-zinc-900 dark:text-white">Recently Added</p>
+                            <p className="text-xs text-zinc-500 dark:text-zinc-400 font-mono-nums mt-0.5">
+                              Latest {Math.min(25, tracks.length)} imports
+                            </p>
+                          </div>
+                        </button>
+                      )}
+
+                      {showMostPlayedMix && (
+                        <button
+                          type="button"
+                          onClick={() => setSelectedSmartMix('most-played')}
+                          className={`p-4 border text-left transition-colors space-y-2 ${
+                            isPivot
+                              ? 'rounded-none bg-white dark:bg-black border-zinc-200 dark:border-white/15 hover:border-[var(--accent-primary)]'
+                              : 'rounded-2xl bg-white dark:bg-[#111318] border-zinc-200 dark:border-white/[0.07] hover:border-zinc-300 dark:hover:border-white/20'
+                          }`}
+                        >
+                          <Play className="w-5 h-5 text-amber-500 dark:text-amber-400" />
+                          <div>
+                            <p className="text-sm font-semibold text-zinc-900 dark:text-white">Most Played</p>
+                            <p className="text-xs text-zinc-500 dark:text-zinc-400 font-mono-nums mt-0.5">
+                              Top rotation offline
+                            </p>
+                          </div>
+                        </button>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Saved Smart & Custom Playlists */}
+                  <div className="space-y-3">
+                    <h2 className="font-display text-base font-semibold text-zinc-800 dark:text-zinc-200">
+                      Your Playlists
+                    </h2>
+                    {playlists.length === 0 ? (
+                      <div
+                        className={`p-8 border text-center ${
+                          isPivot
+                            ? 'rounded-none bg-white dark:bg-black border-zinc-200 dark:border-white/15'
+                            : 'rounded-2xl bg-white dark:bg-[#111318] border-zinc-200 dark:border-white/[0.06]'
+                        }`}
+                      >
+                        <p className="text-sm text-zinc-600 dark:text-zinc-300">No custom or smart playlists saved yet</p>
+                        <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => onOpenSmartPlaylistModal()}
+                            className={`min-h-[40px] px-4 bg-[var(--accent-tint)] border border-[var(--accent-border)] text-xs font-medium text-[var(--accent-soft)] inline-flex items-center gap-1.5 ${
+                              isPivot ? 'rounded-none' : 'rounded-xl'
+                            }`}
+                          >
+                            <Sparkles className="w-3.5 h-3.5" />
+                            <span>Generate Smart Playlist</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={onCreatePlaylist}
+                            className={`min-h-[40px] px-4 bg-zinc-200/80 dark:bg-white/[0.06] hover:bg-zinc-300/80 dark:hover:bg-white/[0.1] text-xs font-medium text-zinc-900 dark:text-white ${
+                              isPivot ? 'rounded-none' : 'rounded-xl'
+                            }`}
+                          >
+                            Create blank playlist
+                          </button>
+                        </div>
+                      </div>
+                    ) : filteredPlaylists.length === 0 ? (
+                      <div
+                        className={`p-8 border text-center ${
+                          isPivot
+                            ? 'rounded-none bg-white dark:bg-black border-zinc-200 dark:border-white/15'
+                            : 'rounded-2xl bg-white dark:bg-[#111318] border-zinc-200 dark:border-white/[0.06]'
+                        }`}
+                      >
+                        <p className="text-sm text-zinc-600 dark:text-zinc-300">No playlists match</p>
+                        <button
+                          type="button"
+                          onClick={() => setPivotPlaylistsSearch('')}
+                          className={`mt-3 min-h-[38px] px-4 bg-black/[0.05] dark:bg-white/[0.08] border border-zinc-300 dark:border-white/20 text-xs font-semibold text-zinc-900 dark:text-white ${
+                            isPivot ? 'rounded-none' : 'rounded-xl'
+                          }`}
+                        >
+                          Clear search
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                        {filteredPlaylists.map((pl) => {
+                          const plTracks = resolvePlaylistTracks(pl, tracks);
+                          const firstTrack = plTracks[0];
+                          return (
+                            <button
+                              key={pl.id}
+                              type="button"
+                              onClick={() => onSelectPlaylist(pl.id)}
+                              className={`flex items-center gap-3.5 p-3.5 border text-left transition-colors ${
+                                isPivot
+                                  ? 'rounded-none bg-white dark:bg-black border-zinc-200 dark:border-white/15 hover:border-[var(--accent-primary)]'
+                                  : 'rounded-2xl bg-white dark:bg-[#111318] border-zinc-200 dark:border-white/[0.06] hover:border-zinc-300 dark:hover:border-white/20'
+                              }`}
+                            >
+                              <CoverArt
+                                src={firstTrack?.coverArt}
+                                alt={pl.name}
+                                className={`w-14 h-14 ${isPivot ? 'rounded-none' : 'rounded-xl'}`}
+                                iconSize="w-6 h-6"
+                              />
+                              <div className="min-w-0 flex-1">
+                                <div className="flex items-center gap-1.5 min-w-0">
+                                  {pl.isSmart && (
+                                    <Sparkles className="w-3.5 h-3.5 text-[var(--accent-primary)] shrink-0" />
+                                  )}
+                                  <p className="text-sm font-semibold text-zinc-900 dark:text-white truncate">{pl.name}</p>
+                                </div>
+                                <p className="text-xs text-zinc-500 dark:text-zinc-400 truncate mt-0.5">
+                                  {pl.description ||
+                                    (pl.isSmart && pl.smartRules
+                                      ? describeSmartRules(pl.smartRules)
+                                      : 'Offline playlist')}
+                                </p>
+                                <p className="text-[11px] font-mono-nums text-zinc-500 mt-1">
+                                  {plTracks.length} {plTracks.length === 1 ? 'track' : 'tracks'}
+                                  {pl.isSmart ? ' · Auto-updated' : ''}
+                                </p>
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
                   </div>
-                )}
-              </div>
-            </>
+                </>
+              );
+            })()
           )}
         </section>
       )}
@@ -2524,6 +2682,12 @@ onFetchMetadata={() => onFetchTrackMetadata(trk)}
                 <FolderPlus className="w-4 h-4" />
                 <span>Scan Folder</span>
               </button>
+              {isPivot && (
+                <>
+                  <PWAInstallButton compact />
+                  <OfflineIndicator />
+                </>
+              )}
             </div>
           </div>
 
@@ -3690,21 +3854,14 @@ onFetchMetadata={() => onFetchTrackMetadata(trk)}
           swipeOffsetX={pivotSwipeX}
           isSwiping={isPivotSwiping}
           containerWidth={pivotContainerWidth}
-          searchOpen={pivotSearchOpen}
-          searchQuery={searchQuery}
           isInDrilldown={isInDrilldown}
           skipHeaderSlide={skipHeaderSlide}
           swipeDurationMs={swipeDurationMs}
-          onToggleSearch={() => setPivotSearchOpen((v) => !v)}
-          onSearchChange={setSearchQuery}
           onSelectView={(v) => {
             resetDrilldowns();
             onSelectView(v);
           }}
           onResetDrilldown={resetDrilldowns}
-          onOpenEq={onOpenEq}
-          onOpenSettings={onOpenSettings}
-          onImportFiles={onImportFiles}
         />
       ) : (
         <>
