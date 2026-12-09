@@ -43,6 +43,7 @@ import { fetchBestTrackMetadata } from './lib/metadataLookup';
 import { parseAudioFileToTrack } from './lib/metadataParser';
 import { base64ToFile, getNativeFolderScannerPlugin } from './lib/nativeFolderScanner';
 import {
+  ArtistsDisplayMode,
   ArtistSummary,
   AutoScanInterval,
   ButtonColorScheme,
@@ -2254,6 +2255,10 @@ export default function App() {
               onSelectSongsDisplayMode={(mode: SongsDisplayMode) =>
                 updateSettings((prev) => ({ ...prev, songsDisplayMode: mode }))
               }
+              artistsDisplayMode={settings.artistsDisplayMode}
+              onSelectArtistsDisplayMode={(mode: ArtistsDisplayMode) =>
+                updateSettings((prev) => ({ ...prev, artistsDisplayMode: mode }))
+              }
               uiTheme={settings.uiTheme}
               onSelectUiTheme={(uiTheme: UiTheme) =>
                 updateSettings((prev) => ({ ...prev, uiTheme }))
@@ -2429,6 +2434,7 @@ export default function App() {
         lockscreenWidget={settings.lockscreenWidget}
         shuffleRepeatPlayed={settings.shuffleRepeatPlayed}
         songsDisplayMode={settings.songsDisplayMode}
+        artistsDisplayMode={settings.artistsDisplayMode}
         uiTheme={settings.uiTheme}
         colorMode={settings.colorMode}
         buttonColorScheme={settings.buttonColorScheme}
@@ -2449,6 +2455,9 @@ export default function App() {
         }
         onSelectSongsDisplayMode={(mode: SongsDisplayMode) =>
           updateSettings((prev) => ({ ...prev, songsDisplayMode: mode }))
+        }
+        onSelectArtistsDisplayMode={(mode: ArtistsDisplayMode) =>
+          updateSettings((prev) => ({ ...prev, artistsDisplayMode: mode }))
         }
         onSelectUiTheme={(uiTheme: UiTheme) =>
           updateSettings((prev) => ({ ...prev, uiTheme }))

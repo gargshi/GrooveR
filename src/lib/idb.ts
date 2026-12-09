@@ -1,4 +1,4 @@
-import { ArtistPhotoRecord, AutoScanInterval, ButtonColorScheme, ColorMode, EqSettings, PersistedSettings, Playlist, StorageEstimateInfo, SwipeSpeedOption, Track } from '../types/music';
+import { ArtistPhotoRecord, ArtistsDisplayMode, AutoScanInterval, ButtonColorScheme, ColorMode, EqSettings, PersistedSettings, Playlist, StorageEstimateInfo, SwipeSpeedOption, Track } from '../types/music';
 
 const DB_NAME = 'groover_offline_db';
 const DB_VERSION = 3;
@@ -35,6 +35,7 @@ export const DEFAULT_SETTINGS: PersistedSettings = {
   uiScale: 1,
   lockscreenWidget: true,
   songsDisplayMode: 'list',
+  artistsDisplayMode: 'list',
   uiTheme: 'groover',
   colorMode: 'dark',
   buttonColorScheme: 'blue',
@@ -285,9 +286,12 @@ export async function loadSettings(): Promise<PersistedSettings> {
     typeof stored.shuffleRepeatPlayed === 'boolean'
       ? stored.shuffleRepeatPlayed
       : DEFAULT_SETTINGS.shuffleRepeatPlayed;
+  const artistsDisplayMode: ArtistsDisplayMode =
+    stored.artistsDisplayMode === 'grid' ? 'grid' : 'list';
   return {
     ...DEFAULT_SETTINGS,
     ...stored,
+    artistsDisplayMode,
     shuffleRepeatPlayed,
     colorMode,
     buttonColorScheme,

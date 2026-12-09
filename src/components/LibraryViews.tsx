@@ -62,6 +62,7 @@ import {
 import { describeSmartRules, resolvePlaylistTracks } from '../lib/smartPlaylists';
 import {
   AlbumSummary,
+  ArtistsDisplayMode,
   ArtistSummary,
   AutoScanInterval,
   ButtonColorScheme,
@@ -173,6 +174,8 @@ interface LibraryViewsProps {
   onToggleShuffleRepeatPlayed: (enabled: boolean) => void;
   songsDisplayMode: SongsDisplayMode;
   onSelectSongsDisplayMode: (mode: SongsDisplayMode) => void;
+  artistsDisplayMode: ArtistsDisplayMode;
+  onSelectArtistsDisplayMode: (mode: ArtistsDisplayMode) => void;
   uiTheme: UiTheme;
   onSelectUiTheme: (theme: UiTheme) => void;
   colorMode: ColorMode;
@@ -244,6 +247,8 @@ export const LibraryViews: React.FC<LibraryViewsProps> = ({
   onToggleShuffleRepeatPlayed,
   songsDisplayMode,
   onSelectSongsDisplayMode,
+  artistsDisplayMode,
+  onSelectArtistsDisplayMode,
   uiTheme,
   onSelectUiTheme,
   colorMode,
@@ -1753,50 +1758,94 @@ onFetchMetadata={() => onFetchTrackMetadata(trk)}
                       {group.letter}
                     </button>
 
-                    <div className="space-y-3">
-                      {group.items.map((art) => {
-                        const containsActiveTrack = art.tracks.some((t) => t.id === currentTrackId);
-                        const artistKey = normalizeArtistKey(art.name);
-                        const customPhoto = artistPhotos[artistKey];
-                        return (
-                          <button
-                            key={art.name}
-                            type="button"
-                            data-artist-item={!isPreview ? artistKey : undefined}
-                            onClick={() => handleSelectArtist(art.name)}
-                            className="w-full flex items-center gap-4 py-1 text-left group"
-                          >
-                            <div className="relative w-14 h-14 shrink-0">
-                              <CoverArt
-                                src={customPhoto || art.coverArt}
-                                alt={art.name}
-                                className="w-14 h-14 rounded-none"
-                                imageClassName={customPhoto ? 'object-cover object-top' : 'object-cover'}
-                                iconSize="w-6 h-6"
-                              />
-                              {containsActiveTrack && (
-                                <span
-                                  aria-hidden="true"
-                                  className="absolute bottom-1 right-1 w-5 h-5 rounded-full border-2 border-white bg-black/80 flex items-center justify-center shadow"
-                                >
-                                  <Play className="w-2.5 h-2.5 text-white fill-current ml-0.5" />
-                                </span>
-                              )}
-                            </div>
-
-                            <div className="min-w-0 flex-1">
-                              <p className="text-xl font-normal leading-snug text-zinc-900 dark:text-white group-hover:text-[var(--accent-soft)] transition-colors truncate">
+                    {artistsDisplayMode === 'grid' ? (
+                      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3.5">
+                        {group.items.map((art) => {
+                          const containsActiveTrack = art.tracks.some((t) => t.id === currentTrackId);
+                          const artistKey = normalizeArtistKey(art.name);
+                          const customPhoto = artistPhotos[artistKey];
+                          return (
+                            <button
+                              key={art.name}
+                              type="button"
+                              data-artist-item={!isPreview ? artistKey : undefined}
+                              onClick={() => handleSelectArtist(art.name)}
+                              className="text-left group"
+                            >
+                              <div className="relative w-full aspect-square">
+                                <CoverArt
+                                  src={customPhoto || art.coverArt}
+                                  alt={art.name}
+                                  className="w-full h-full rounded-none"
+                                  imageClassName={customPhoto ? 'object-cover object-top' : 'object-cover'}
+                                  iconSize="w-9 h-9"
+                                />
+                                {containsActiveTrack && (
+                                  <span
+                                    aria-hidden="true"
+                                    className="absolute bottom-2 right-2 w-6 h-6 rounded-full border-2 border-white bg-black/80 flex items-center justify-center shadow"
+                                  >
+                                    <Play className="w-3 h-3 text-white fill-current ml-0.5" />
+                                  </span>
+                                )}
+                              </div>
+                              <p className="text-base font-normal leading-snug text-zinc-900 dark:text-white group-hover:text-[var(--accent-soft)] transition-colors truncate mt-2">
                                 {art.name}
                               </p>
-                              <p className="text-sm text-zinc-500 dark:text-zinc-400 font-mono-nums truncate mt-0.5">
+                              <p className="text-xs text-zinc-500 dark:text-zinc-400 font-mono-nums truncate mt-0.5">
                                 {art.tracks.length} {art.tracks.length === 1 ? 'song' : 'songs'} · {art.albumCount}{' '}
                                 {art.albumCount === 1 ? 'album' : 'albums'}
                               </p>
-                            </div>
-                          </button>
-                        );
-                      })}
-                    </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <div className="space-y-3">
+                        {group.items.map((art) => {
+                          const containsActiveTrack = art.tracks.some((t) => t.id === currentTrackId);
+                          const artistKey = normalizeArtistKey(art.name);
+                          const customPhoto = artistPhotos[artistKey];
+                          return (
+                            <button
+                              key={art.name}
+                              type="button"
+                              data-artist-item={!isPreview ? artistKey : undefined}
+                              onClick={() => handleSelectArtist(art.name)}
+                              className="w-full flex items-center gap-4 py-1 text-left group"
+                            >
+                              <div className="relative w-14 h-14 shrink-0">
+                                <CoverArt
+                                  src={customPhoto || art.coverArt}
+                                  alt={art.name}
+                                  className="w-14 h-14 rounded-none"
+                                  imageClassName={customPhoto ? 'object-cover object-top' : 'object-cover'}
+                                  iconSize="w-6 h-6"
+                                />
+                                {containsActiveTrack && (
+                                  <span
+                                    aria-hidden="true"
+                                    className="absolute bottom-1 right-1 w-5 h-5 rounded-full border-2 border-white bg-black/80 flex items-center justify-center shadow"
+                                  >
+                                    <Play className="w-2.5 h-2.5 text-white fill-current ml-0.5" />
+                                  </span>
+                                )}
+                              </div>
+
+                              <div className="min-w-0 flex-1">
+                                <p className="text-xl font-normal leading-snug text-zinc-900 dark:text-white group-hover:text-[var(--accent-soft)] transition-colors truncate">
+                                  {art.name}
+                                </p>
+                                <p className="text-sm text-zinc-500 dark:text-zinc-400 font-mono-nums truncate mt-0.5">
+                                  {art.tracks.length} {art.tracks.length === 1 ? 'song' : 'songs'} · {art.albumCount}{' '}
+                                  {art.albumCount === 1 ? 'album' : 'albums'}
+                                </p>
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
                   </div>
                 ))}
               </div>
@@ -1856,36 +1905,69 @@ onFetchMetadata={() => onFetchTrackMetadata(trk)}
                 )}
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                {artists.map((art) => {
-                  const artistKey = normalizeArtistKey(art.name);
-                  const customPhoto = artistPhotos[artistKey];
-                  return (
-                    <button
-                      key={art.name}
-                      type="button"
-                      data-artist-item={!isPreview ? artistKey : undefined}
-                      onClick={() => handleSelectArtist(art.name)}
-                      className="flex items-center gap-4 p-3.5 rounded-2xl bg-white dark:bg-[#111318] border border-zinc-200 dark:border-white/[0.06] hover:border-zinc-300 dark:hover:border-white/15 hover:bg-zinc-50 dark:hover:bg-[#161922] text-left transition-colors"
-                    >
-                      <CoverArt
-                        src={customPhoto || art.coverArt}
-                        alt={art.name}
-                        className="w-14 h-14 rounded-full"
-                        imageClassName={customPhoto ? 'object-cover object-top' : 'object-cover'}
-                        iconSize="w-6 h-6"
-                      />
-                      <div className="min-w-0 flex-1">
-                        <p className="text-sm font-semibold text-zinc-900 dark:text-white truncate">{art.name}</p>
-                        <p className="text-xs text-zinc-500 dark:text-zinc-400 font-mono-nums mt-0.5">
+              {artistsDisplayMode === 'grid' ? (
+                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 gap-4">
+                  {artists.map((art) => {
+                    const artistKey = normalizeArtistKey(art.name);
+                    const customPhoto = artistPhotos[artistKey];
+                    return (
+                      <button
+                        key={art.name}
+                        type="button"
+                        data-artist-item={!isPreview ? artistKey : undefined}
+                        onClick={() => handleSelectArtist(art.name)}
+                        className="group text-left rounded-2xl p-3 bg-white dark:bg-[#111318] border border-zinc-200 dark:border-white/[0.06] hover:border-zinc-300 dark:hover:border-white/15 hover:bg-zinc-50 dark:hover:bg-[#161922] transition-colors"
+                      >
+                        <CoverArt
+                          src={customPhoto || art.coverArt}
+                          alt={art.name}
+                          className="w-full aspect-square rounded-full mb-3"
+                          imageClassName={customPhoto ? 'object-cover object-top' : 'object-cover'}
+                          iconSize="w-10 h-10"
+                        />
+                        <p className="text-sm font-semibold text-zinc-900 dark:text-white truncate group-hover:text-[var(--accent-soft)] transition-colors">
+                          {art.name}
+                        </p>
+                        <p className="text-xs text-zinc-500 dark:text-zinc-400 font-mono-nums truncate mt-0.5">
                           {art.tracks.length} {art.tracks.length === 1 ? 'track' : 'tracks'} · {art.albumCount}{' '}
                           {art.albumCount === 1 ? 'album' : 'albums'}
                         </p>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                  {artists.map((art) => {
+                    const artistKey = normalizeArtistKey(art.name);
+                    const customPhoto = artistPhotos[artistKey];
+                    return (
+                      <button
+                        key={art.name}
+                        type="button"
+                        data-artist-item={!isPreview ? artistKey : undefined}
+                        onClick={() => handleSelectArtist(art.name)}
+                        className="flex items-center gap-4 p-3.5 rounded-2xl bg-white dark:bg-[#111318] border border-zinc-200 dark:border-white/[0.06] hover:border-zinc-300 dark:hover:border-white/15 hover:bg-zinc-50 dark:hover:bg-[#161922] text-left transition-colors"
+                      >
+                        <CoverArt
+                          src={customPhoto || art.coverArt}
+                          alt={art.name}
+                          className="w-14 h-14 rounded-full"
+                          imageClassName={customPhoto ? 'object-cover object-top' : 'object-cover'}
+                          iconSize="w-6 h-6"
+                        />
+                        <div className="min-w-0 flex-1">
+                          <p className="text-sm font-semibold text-zinc-900 dark:text-white truncate">{art.name}</p>
+                          <p className="text-xs text-zinc-500 dark:text-zinc-400 font-mono-nums mt-0.5">
+                            {art.tracks.length} {art.tracks.length === 1 ? 'track' : 'tracks'} · {art.albumCount}{' '}
+                            {art.albumCount === 1 ? 'album' : 'albums'}
+                          </p>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </>
           )}
         </section>
@@ -3068,6 +3150,71 @@ onFetchMetadata={() => onFetchTrackMetadata(trk)}
                 }`}
               />
             </button>
+          </div>
+
+          {/* Artists Page Layout Toggle (List vs Grid) */}
+          <div
+            className={`p-5 border flex flex-wrap items-center justify-between gap-4 ${
+              isPivot
+                ? 'rounded-none bg-white dark:bg-black border-zinc-200 dark:border-white/15'
+                : 'rounded-2xl bg-white dark:bg-[#111318] border-zinc-200 dark:border-white/[0.07]'
+            }`}
+          >
+            <div className="flex items-start gap-3 min-w-0">
+              <Mic2 className="w-5 h-5 text-[var(--accent-primary)] mt-0.5 shrink-0" />
+              <div className="min-w-0">
+                <h2 className="text-sm font-semibold text-zinc-900 dark:text-white">
+                  Artists Page Layout
+                </h2>
+                <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-1">
+                  {artistsDisplayMode === 'grid'
+                    ? 'Grid: Displays artists in multi-column portrait tiles.'
+                    : 'List: Displays artists in compact horizontal rows (default).'}
+                </p>
+              </div>
+            </div>
+            <div
+              role="radiogroup"
+              aria-label="Artists page layout"
+              className={`inline-flex items-center p-1 border shrink-0 ${
+                isPivot
+                  ? 'rounded-none bg-zinc-100 dark:bg-[#0D0F14] border-zinc-300 dark:border-white/20'
+                  : 'rounded-xl bg-zinc-100 dark:bg-[#0D0F14] border-zinc-200 dark:border-white/[0.08]'
+              }`}
+            >
+              <button
+                type="button"
+                role="radio"
+                aria-checked={artistsDisplayMode === 'list'}
+                onClick={() => onSelectArtistsDisplayMode('list')}
+                className={`min-h-[40px] px-3.5 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors ${
+                  isPivot ? 'rounded-none' : 'rounded-lg'
+                } ${
+                  artistsDisplayMode === 'list'
+                    ? 'bg-[var(--accent-primary)] text-[var(--accent-contrast)]'
+                    : 'text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white'
+                }`}
+              >
+                <List className="w-3.5 h-3.5" />
+                <span>List</span>
+              </button>
+              <button
+                type="button"
+                role="radio"
+                aria-checked={artistsDisplayMode === 'grid'}
+                onClick={() => onSelectArtistsDisplayMode('grid')}
+                className={`min-h-[40px] px-3.5 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors ${
+                  isPivot ? 'rounded-none' : 'rounded-lg'
+                } ${
+                  artistsDisplayMode === 'grid'
+                    ? 'bg-[var(--accent-primary)] text-[var(--accent-contrast)]'
+                    : 'text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white'
+                }`}
+              >
+                <LayoutGrid className="w-3.5 h-3.5" />
+                <span>Grid</span>
+              </button>
+            </div>
           </div>
 
           {/* Global Song Speed (bits/sec) Setting Slider */}

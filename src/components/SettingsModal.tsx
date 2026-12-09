@@ -4,7 +4,9 @@ import {
   Gauge,
   Layers,
   LayoutGrid,
+  List,
   Maximize2,
+  Mic2,
   Monitor,
   Moon,
   MoveHorizontal,
@@ -24,6 +26,7 @@ import {
   UI_SCALE_PRESETS,
 } from '../lib/fonts';
 import {
+  ArtistsDisplayMode,
   ButtonColorScheme,
   ColorMode,
   FontOption,
@@ -40,6 +43,7 @@ interface SettingsModalProps {
   lockscreenWidget: boolean;
   shuffleRepeatPlayed: boolean;
   songsDisplayMode: SongsDisplayMode;
+  artistsDisplayMode: ArtistsDisplayMode;
   uiTheme: UiTheme;
   colorMode: ColorMode;
   buttonColorScheme: ButtonColorScheme;
@@ -51,6 +55,7 @@ interface SettingsModalProps {
   onToggleLockscreenWidget: (enabled: boolean) => void;
   onToggleShuffleRepeatPlayed: (enabled: boolean) => void;
   onSelectSongsDisplayMode: (mode: SongsDisplayMode) => void;
+  onSelectArtistsDisplayMode: (mode: ArtistsDisplayMode) => void;
   onSelectUiTheme: (theme: UiTheme) => void;
   onSelectColorMode: (mode: ColorMode) => void;
   onSelectButtonColorScheme: (scheme: ButtonColorScheme) => void;
@@ -67,6 +72,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   lockscreenWidget,
   shuffleRepeatPlayed,
   songsDisplayMode,
+  artistsDisplayMode,
   uiTheme,
   colorMode,
   buttonColorScheme,
@@ -78,6 +84,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onToggleLockscreenWidget,
   onToggleShuffleRepeatPlayed,
   onSelectSongsDisplayMode,
+  onSelectArtistsDisplayMode,
   onSelectUiTheme,
   onSelectColorMode,
   onSelectButtonColorScheme,
@@ -408,6 +415,63 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               </option>
             </select>
             <ChevronDown className="w-4 h-4 text-zinc-500 dark:text-zinc-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          </div>
+        </div>
+
+        {/* Artists Page Layout Toggle (List vs Grid) */}
+        <div className="p-3.5 rounded-xl bg-zinc-100 dark:bg-[#0D0F14] border border-zinc-200 dark:border-white/[0.07] flex items-center justify-between gap-3">
+          <div className="flex items-start gap-3 min-w-0">
+            <Mic2 className="w-4 h-4 text-[var(--accent-primary)] mt-0.5 shrink-0" />
+            <div className="min-w-0">
+              <p className="text-sm font-semibold text-zinc-900 dark:text-white">Artists Layout</p>
+              <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
+                {artistsDisplayMode === 'grid'
+                  ? 'Displaying artists as portrait grid tiles'
+                  : 'Displaying artists as a compact list (default)'}
+              </p>
+            </div>
+          </div>
+          <div
+            role="radiogroup"
+            aria-label="Artists layout mode"
+            className={`inline-flex items-center p-1 border shrink-0 ${
+              uiTheme === 'pivot'
+                ? 'rounded-none bg-white dark:bg-black border-zinc-300 dark:border-white/20'
+                : 'rounded-xl bg-white dark:bg-[#12151C] border-zinc-200 dark:border-white/[0.08]'
+            }`}
+          >
+            <button
+              type="button"
+              role="radio"
+              aria-checked={artistsDisplayMode === 'list'}
+              onClick={() => onSelectArtistsDisplayMode('list')}
+              className={`min-h-[38px] px-2.5 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors ${
+                uiTheme === 'pivot' ? 'rounded-none' : 'rounded-lg'
+              } ${
+                artistsDisplayMode === 'list'
+                  ? 'bg-[var(--accent-primary)] text-[var(--accent-contrast)]'
+                  : 'text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white'
+              }`}
+            >
+              <List className="w-3.5 h-3.5" />
+              <span>List</span>
+            </button>
+            <button
+              type="button"
+              role="radio"
+              aria-checked={artistsDisplayMode === 'grid'}
+              onClick={() => onSelectArtistsDisplayMode('grid')}
+              className={`min-h-[38px] px-2.5 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors ${
+                uiTheme === 'pivot' ? 'rounded-none' : 'rounded-lg'
+              } ${
+                artistsDisplayMode === 'grid'
+                  ? 'bg-[var(--accent-primary)] text-[var(--accent-contrast)]'
+                  : 'text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white'
+              }`}
+            >
+              <LayoutGrid className="w-3.5 h-3.5" />
+              <span>Grid</span>
+            </button>
           </div>
         </div>
 

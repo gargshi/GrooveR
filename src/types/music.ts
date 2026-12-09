@@ -104,6 +104,8 @@ export type UiScaleOption = 0.85 | 0.92 | 1 | 1.1 | 1.2;
 
 export type SongsDisplayMode = 'list' | 'deck';
 
+export type ArtistsDisplayMode = 'list' | 'grid';
+
 export type UiTheme = 'groover' | 'pivot';
 
 export type ColorMode = 'dark' | 'light' | 'system';
@@ -126,6 +128,7 @@ export interface PersistedSettings {
   uiScale: UiScaleOption;
   lockscreenWidget: boolean;
   songsDisplayMode: SongsDisplayMode;
+  artistsDisplayMode: ArtistsDisplayMode;
   uiTheme: UiTheme;
   colorMode: ColorMode;
   buttonColorScheme: ButtonColorScheme;
