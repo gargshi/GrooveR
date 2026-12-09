@@ -18,6 +18,7 @@ import {
 } from './lib/artistPhotoLookup';
 import { GrooveAudioEngine } from './lib/audioEngine';
 import { applyAppFont, applyButtonColorScheme, applyColorMode, applyUiScale } from './lib/fonts';
+import { buildArtistSummaries } from './lib/formatters';
 import {
   clearOfflineLibrary,
   clearScanFolderHandle,
@@ -1854,6 +1855,22 @@ export default function App() {
     [isFetchingArtistPhotos, showToast]
   );
 
+  const allArtists = useMemo(() => buildArtistSummaries(tracks), [tracks]);
+  const missingArtistPhotoCount = useMemo(
+    () =>
+      allArtists.filter(
+        (a) => isLookupEligibleArtist(a.name) && !artistPhotos[normalizeArtistKey(a.name)]
+      ).length,
+    [allArtists, artistPhotos]
+  );
+  const cachedArtistPhotoCount = useMemo(
+    () =>
+      allArtists.filter(
+        (a) => isLookupEligibleArtist(a.name) && Boolean(artistPhotos[normalizeArtistKey(a.name)])
+      ).length,
+    [allArtists, artistPhotos]
+  );
+
   const handleDeleteTrack = useCallback(
     async (trackId: string) => {
       const target = tracksRef.current.find((t) => t.id === trackId);
@@ -2441,6 +2458,11 @@ export default function App() {
         swipeSpeed={settings.swipeSpeed}
         playbackRate={settings.playbackRate}
         activeTrackBitrateKbps={currentTrack?.bitrateKbps}
+        artistCount={allArtists.length}
+        missingArtistPhotoCount={missingArtistPhotoCount}
+        cachedArtistPhotoCount={cachedArtistPhotoCount}
+        isFetchingArtistPhotos={isFetchingArtistPhotos}
+        artistPhotoProgressText={artistPhotoProgressText}
         onSelectFont={(font: FontOption) =>
           updateSettings((prev) => ({ ...prev, fontFamily: font }))
         }
@@ -2477,6 +2499,9 @@ export default function App() {
           updateSettings((prev) => ({ ...prev, playbackRate: clamped }));
           syncMediaPosition();
         }}
+        onFetchMissingArtistPhotos={() => void handleFetchAllArtistPhotos(allArtists, false)}
+        onReverifyArtistPhotos={() => void handleFetchAllArtistPhotos(allArtists, true)}
+        onCancelFetchArtistPhotos={handleCancelFetchArtistPhotos}
         onOpenEq={() => setIsEqOpen(true)}
         onClose={() => setIsSettingsOpen(false)}
       />

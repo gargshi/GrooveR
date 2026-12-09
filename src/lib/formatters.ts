@@ -1,3 +1,5 @@
+import { ArtistSummary, Track } from '../types/music';
+
 export function formatDuration(seconds: number): string {
   if (!Number.isFinite(seconds) || seconds < 0) return '0:00';
   const totalSec = Math.floor(seconds);
@@ -101,4 +103,42 @@ export function getAlbumArtistEntries(albumArtist?: string, artist?: string): st
     }
   }
   return combined.length > 0 ? combined : ['Unknown Artist'];
+}
+
+export function buildArtistSummaries(tracks: Track[]): ArtistSummary[] {
+  const map = new Map<
+    string,
+    { name: string; tracks: Track[]; albums: Set<string>; coverArt?: string; totalDuration: number }
+  >();
+  for (const trk of tracks) {
+    const parsed = splitArtists(trk.artist);
+    const individualArtists = parsed.length > 0 ? parsed : ['Unknown Artist'];
+    for (const name of individualArtists) {
+      const key = name.toLowerCase();
+      const existing = map.get(key);
+      if (!existing) {
+        map.set(key, {
+          name,
+          tracks: [trk],
+          albums: new Set([trk.album]),
+          coverArt: trk.coverArt,
+          totalDuration: trk.duration,
+        });
+      } else if (!existing.tracks.some((t) => t.id === trk.id)) {
+        existing.tracks.push(trk);
+        existing.albums.add(trk.album);
+        existing.totalDuration += trk.duration;
+        if (!existing.coverArt && trk.coverArt) existing.coverArt = trk.coverArt;
+      }
+    }
+  }
+  return Array.from(map.values())
+    .map((a) => ({
+      name: a.name,
+      tracks: a.tracks,
+      albumCount: a.albums.size,
+      coverArt: a.coverArt,
+      totalDuration: a.totalDuration,
+    }))
+    .sort((a, b) => a.name.localeCompare(b.name));
 }

@@ -23,6 +23,7 @@ import {
   Mic2,
   Monitor,
   Moon,
+  MoreHorizontal,
   MoveHorizontal,
   Palette,
   Play,
@@ -54,6 +55,7 @@ import {
   UI_SCALE_PRESETS,
 } from '../lib/fonts';
 import {
+  buildArtistSummaries,
   formatBytes,
   formatDuration,
   isLosslessFormat,
@@ -274,6 +276,32 @@ export const LibraryViews: React.FC<LibraryViewsProps> = ({
   const [selectedSmartMix, setSelectedSmartMix] = useState<'recent' | 'most-played' | 'favorites' | null>(null);
   const [confirmClear, setConfirmClear] = useState(false);
   const [infoStatusMsg, setInfoStatusMsg] = useState<string | null>(null);
+  const [artistPhotoMenuOpen, setArtistPhotoMenuOpen] = useState(false);
+  const artistPhotoMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (activeView !== 'artists' || isFetchingArtistPhotos || selectedArtistName !== null) {
+      setArtistPhotoMenuOpen(false);
+    }
+  }, [activeView, isFetchingArtistPhotos, selectedArtistName]);
+
+  useEffect(() => {
+    if (!artistPhotoMenuOpen) return;
+    const handlePointerDown = (e: PointerEvent) => {
+      if (artistPhotoMenuRef.current && !artistPhotoMenuRef.current.contains(e.target as Node)) {
+        setArtistPhotoMenuOpen(false);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setArtistPhotoMenuOpen(false);
+    };
+    window.addEventListener('pointerdown', handlePointerDown);
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('pointerdown', handlePointerDown);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [artistPhotoMenuOpen]);
 
   // Metro Pivot horizontal swipe & quick-jump state
   const [pivotSwipeX, setPivotSwipeX] = useState(0);
@@ -606,42 +634,12 @@ export const LibraryViews: React.FC<LibraryViewsProps> = ({
       .sort((a, b) => a.album.localeCompare(b.album));
   }, [tracks, searchQuery]);
 
+  const allArtists = useMemo<ArtistSummary[]>(() => buildArtistSummaries(tracks), [tracks]);
+
   const artists = useMemo<ArtistSummary[]>(() => {
-    const map = new Map<string, { name: string; tracks: Track[]; albums: Set<string>; coverArt?: string; totalDuration: number }>();
     const q = searchQuery.trim().toLowerCase();
-    for (const trk of tracks) {
-      const parsed = splitArtists(trk.artist);
-      const individualArtists = parsed.length > 0 ? parsed : ['Unknown Artist'];
-      for (const name of individualArtists) {
-        const key = name.toLowerCase();
-        const existing = map.get(key);
-        if (!existing) {
-          map.set(key, {
-            name,
-            tracks: [trk],
-            albums: new Set([trk.album]),
-            coverArt: trk.coverArt,
-            totalDuration: trk.duration,
-          });
-        } else if (!existing.tracks.some((t) => t.id === trk.id)) {
-          existing.tracks.push(trk);
-          existing.albums.add(trk.album);
-          existing.totalDuration += trk.duration;
-          if (!existing.coverArt && trk.coverArt) existing.coverArt = trk.coverArt;
-        }
-      }
-    }
-    return Array.from(map.values())
-      .map((a) => ({
-        name: a.name,
-        tracks: a.tracks,
-        albumCount: a.albums.size,
-        coverArt: a.coverArt,
-        totalDuration: a.totalDuration,
-      }))
-      .filter((a) => !q || a.name.toLowerCase().includes(q))
-      .sort((a, b) => a.name.localeCompare(b.name));
-  }, [tracks, searchQuery]);
+    return q ? allArtists.filter((a) => a.name.toLowerCase().includes(q)) : allArtists;
+  }, [allArtists, searchQuery]);
 
   const missingArtistPhotoCount = useMemo(
     () =>
@@ -657,6 +655,22 @@ export const LibraryViews: React.FC<LibraryViewsProps> = ({
         (a) => isLookupEligibleArtist(a.name) && Boolean(artistPhotos[normalizeArtistKey(a.name)])
       ).length,
     [artists, artistPhotos]
+  );
+
+  const allMissingArtistPhotoCount = useMemo(
+    () =>
+      allArtists.filter(
+        (a) => isLookupEligibleArtist(a.name) && !artistPhotos[normalizeArtistKey(a.name)]
+      ).length,
+    [allArtists, artistPhotos]
+  );
+
+  const allCachedArtistPhotoCount = useMemo(
+    () =>
+      allArtists.filter(
+        (a) => isLookupEligibleArtist(a.name) && Boolean(artistPhotos[normalizeArtistKey(a.name)])
+      ).length,
+    [allArtists, artistPhotos]
   );
 
   const formatBreakdown = useMemo(() => {
@@ -1699,8 +1713,8 @@ onFetchMetadata={() => onFetchTrackMetadata(trk)}
             ) : (
               <div className="space-y-5">
                 {!isPreview && (
-                  <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-zinc-200 dark:border-white/15">
-                    <p className="text-xs font-mono-nums text-zinc-500 dark:text-zinc-400">
+                  <div className="flex items-center justify-between gap-2 pb-2 border-b border-zinc-200 dark:border-white/15">
+                    <p className="text-xs font-mono-nums text-zinc-500 dark:text-zinc-400 truncate">
                       {isFetchingArtistPhotos && artistPhotoProgressText
                         ? artistPhotoProgressText
                         : `${artists.length} ${artists.length === 1 ? 'artist' : 'artists'}`}
@@ -1708,38 +1722,81 @@ onFetchMetadata={() => onFetchTrackMetadata(trk)}
                     {isFetchingArtistPhotos ? (
                       <button
                         type="button"
+                        data-no-pivot-swipe="true"
                         onClick={onCancelFetchArtistPhotos}
-                        className="min-h-[44px] px-3.5 rounded-none bg-black/[0.05] dark:bg-white/[0.08] border border-zinc-300 dark:border-white/20 text-xs font-semibold text-zinc-900 dark:text-white inline-flex items-center gap-2 whitespace-nowrap"
+                        className="min-h-[38px] px-3 rounded-none bg-black/[0.05] dark:bg-white/[0.08] border border-zinc-300 dark:border-white/20 text-xs font-semibold text-zinc-900 dark:text-white inline-flex items-center gap-2 whitespace-nowrap shrink-0"
                       >
-                        <Square className="w-3.5 h-3.5 fill-current text-[var(--accent-primary)]" />
+                        <Square className="w-3 h-3 fill-current text-[var(--accent-primary)]" />
                         <span>Stop</span>
                       </button>
-                    ) : (
-                      <div className="flex items-center gap-2">
+                    ) : (missingArtistPhotoCount > 0 || cachedArtistPhotoCount > 0) ? (
+                      <div
+                        ref={artistPhotoMenuRef}
+                        data-no-pivot-swipe="true"
+                        className="relative flex items-center gap-1.5 shrink-0"
+                      >
                         {missingArtistPhotoCount > 0 && (
                           <button
                             type="button"
                             onClick={() => onFetchAllArtistPhotos(artists, false)}
-                            className="min-h-[44px] px-3.5 rounded-none bg-black/[0.05] dark:bg-white/[0.08] hover:bg-black/[0.09] dark:hover:bg-white/[0.14] border border-zinc-300 dark:border-white/20 text-xs font-semibold text-zinc-900 dark:text-white inline-flex items-center gap-2 transition-colors whitespace-nowrap"
+                            className="min-h-[38px] px-3 rounded-none bg-black/[0.04] dark:bg-white/[0.07] hover:bg-black/[0.08] dark:hover:bg-white/[0.12] border border-zinc-300 dark:border-white/20 text-xs font-semibold text-zinc-900 dark:text-white inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
                           >
                             <Sparkles className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
-                            <span>{`Fetch Photos (${missingArtistPhotoCount})`}</span>
+                            <span>{`Fetch (${missingArtistPhotoCount})`}</span>
                           </button>
                         )}
-                        {cachedArtistPhotoCount > 0 && (
-                          <button
-                            type="button"
-                            onClick={() => onFetchAllArtistPhotos(artists, true)}
-                            className="min-h-[44px] px-3.5 rounded-none bg-black/[0.05] dark:bg-white/[0.08] hover:bg-black/[0.09] dark:hover:bg-white/[0.14] border border-zinc-300 dark:border-white/20 text-xs font-semibold text-zinc-900 dark:text-white inline-flex items-center gap-2 transition-colors whitespace-nowrap"
+                        <button
+                          type="button"
+                          onClick={() => setArtistPhotoMenuOpen((open) => !open)}
+                          aria-label="More artist photo actions"
+                          aria-expanded={artistPhotoMenuOpen}
+                          aria-haspopup="menu"
+                          className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-none text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white hover:bg-black/[0.05] dark:hover:bg-white/[0.08] transition-colors"
+                        >
+                          <MoreHorizontal className="w-4 h-4" />
+                        </button>
+                        {artistPhotoMenuOpen && (
+                          <div
+                            role="menu"
+                            aria-label="Artist photo options"
+                            className="absolute right-0 top-full mt-1.5 z-30 w-56 rounded-none bg-white dark:bg-[#0D0F14] border border-zinc-300 dark:border-white/20 shadow-xl py-1"
                           >
-                            <RefreshCw className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
-                            <span>
-                              {missingArtistPhotoCount > 0 ? 'Re-verify' : 'Refresh Photos'}
-                            </span>
-                          </button>
+                            {missingArtistPhotoCount > 0 && (
+                              <button
+                                type="button"
+                                role="menuitem"
+                                onClick={() => {
+                                  setArtistPhotoMenuOpen(false);
+                                  onFetchAllArtistPhotos(artists, false);
+                                }}
+                                className="w-full min-h-[42px] px-3.5 py-2 text-left text-xs font-semibold text-zinc-900 dark:text-white hover:bg-black/[0.05] dark:hover:bg-white/[0.08] flex items-center gap-2.5 transition-colors"
+                              >
+                                <Sparkles className="w-3.5 h-3.5 text-[var(--accent-primary)] shrink-0" />
+                                <span>{`Fetch missing (${missingArtistPhotoCount})`}</span>
+                              </button>
+                            )}
+                            {cachedArtistPhotoCount > 0 && (
+                              <button
+                                type="button"
+                                role="menuitem"
+                                onClick={() => {
+                                  setArtistPhotoMenuOpen(false);
+                                  onFetchAllArtistPhotos(artists, true);
+                                }}
+                                className="w-full min-h-[42px] px-3.5 py-2 text-left text-xs font-semibold text-zinc-900 dark:text-white hover:bg-black/[0.05] dark:hover:bg-white/[0.08] flex items-center gap-2.5 transition-colors"
+                              >
+                                <RefreshCw className="w-3.5 h-3.5 text-[var(--accent-primary)] shrink-0" />
+                                <span>
+                                  {missingArtistPhotoCount > 0
+                                    ? 'Re-verify all photos'
+                                    : 'Refresh all photos'}
+                                </span>
+                              </button>
+                            )}
+                          </div>
                         )}
                       </div>
-                    )}
+                    ) : null}
                   </div>
                 )}
 
@@ -1865,42 +1922,80 @@ onFetchMetadata={() => onFetchTrackMetadata(trk)}
                 </div>
 
                 {!isPreview && artists.length > 0 && (
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-1.5 shrink-0">
                     {isFetchingArtistPhotos ? (
                       <button
                         type="button"
                         onClick={onCancelFetchArtistPhotos}
-                        className="min-h-[44px] px-4 rounded-xl bg-black/[0.05] dark:bg-white/[0.07] border border-zinc-300 dark:border-white/10 text-xs font-semibold text-zinc-900 dark:text-white inline-flex items-center gap-2 whitespace-nowrap"
+                        className="min-h-[40px] px-3.5 rounded-xl bg-black/[0.05] dark:bg-white/[0.07] border border-zinc-300 dark:border-white/10 text-xs font-semibold text-zinc-900 dark:text-white inline-flex items-center gap-2 whitespace-nowrap"
                       >
                         <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--accent-primary)]" />
-                        <span>Stop Fetching</span>
+                        <span>Stop</span>
                       </button>
-                    ) : (
-                      <div className="flex flex-wrap items-center gap-2">
+                    ) : (missingArtistPhotoCount > 0 || cachedArtistPhotoCount > 0) ? (
+                      <div ref={artistPhotoMenuRef} className="relative flex items-center gap-1.5">
                         {missingArtistPhotoCount > 0 && (
                           <button
                             type="button"
                             onClick={() => onFetchAllArtistPhotos(artists, false)}
-                            className="min-h-[44px] px-4 rounded-xl bg-white dark:bg-[#111318] hover:bg-zinc-50 dark:hover:bg-[#161922] border border-zinc-200 dark:border-white/[0.08] text-xs font-semibold text-zinc-900 dark:text-white inline-flex items-center gap-2 transition-colors whitespace-nowrap"
+                            className="min-h-[40px] px-3.5 rounded-xl bg-white dark:bg-[#111318] hover:bg-zinc-50 dark:hover:bg-[#161922] border border-zinc-200 dark:border-white/[0.08] text-xs font-semibold text-zinc-900 dark:text-white inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
                           >
                             <Sparkles className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
-                            <span>{`Fetch Photos (${missingArtistPhotoCount})`}</span>
+                            <span>{`Fetch (${missingArtistPhotoCount})`}</span>
                           </button>
                         )}
-                        {cachedArtistPhotoCount > 0 && (
-                          <button
-                            type="button"
-                            onClick={() => onFetchAllArtistPhotos(artists, true)}
-                            className="min-h-[44px] px-4 rounded-xl bg-white dark:bg-[#111318] hover:bg-zinc-50 dark:hover:bg-[#161922] border border-zinc-200 dark:border-white/[0.08] text-xs font-semibold text-zinc-900 dark:text-white inline-flex items-center gap-2 transition-colors whitespace-nowrap"
+                        <button
+                          type="button"
+                          onClick={() => setArtistPhotoMenuOpen((open) => !open)}
+                          aria-label="More artist photo actions"
+                          aria-expanded={artistPhotoMenuOpen}
+                          aria-haspopup="menu"
+                          className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl bg-white dark:bg-[#111318] hover:bg-zinc-50 dark:hover:bg-[#161922] border border-zinc-200 dark:border-white/[0.08] text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white transition-colors"
+                        >
+                          <MoreHorizontal className="w-4 h-4" />
+                        </button>
+                        {artistPhotoMenuOpen && (
+                          <div
+                            role="menu"
+                            aria-label="Artist photo options"
+                            className="absolute right-0 top-full mt-1.5 z-30 w-56 rounded-xl bg-white dark:bg-[#111318] border border-zinc-200 dark:border-white/10 shadow-xl py-1.5"
                           >
-                            <RefreshCw className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
-                            <span>
-                              {missingArtistPhotoCount > 0 ? 'Re-verify' : 'Refresh Photos'}
-                            </span>
-                          </button>
+                            {missingArtistPhotoCount > 0 && (
+                              <button
+                                type="button"
+                                role="menuitem"
+                                onClick={() => {
+                                  setArtistPhotoMenuOpen(false);
+                                  onFetchAllArtistPhotos(artists, false);
+                                }}
+                                className="w-full min-h-[42px] px-3.5 py-2 text-left text-xs font-semibold text-zinc-900 dark:text-white hover:bg-black/[0.04] dark:hover:bg-white/[0.06] flex items-center gap-2.5 transition-colors"
+                              >
+                                <Sparkles className="w-3.5 h-3.5 text-[var(--accent-primary)] shrink-0" />
+                                <span>{`Fetch missing (${missingArtistPhotoCount})`}</span>
+                              </button>
+                            )}
+                            {cachedArtistPhotoCount > 0 && (
+                              <button
+                                type="button"
+                                role="menuitem"
+                                onClick={() => {
+                                  setArtistPhotoMenuOpen(false);
+                                  onFetchAllArtistPhotos(artists, true);
+                                }}
+                                className="w-full min-h-[42px] px-3.5 py-2 text-left text-xs font-semibold text-zinc-900 dark:text-white hover:bg-black/[0.04] dark:hover:bg-white/[0.06] flex items-center gap-2.5 transition-colors"
+                              >
+                                <RefreshCw className="w-3.5 h-3.5 text-[var(--accent-primary)] shrink-0" />
+                                <span>
+                                  {missingArtistPhotoCount > 0
+                                    ? 'Re-verify all photos'
+                                    : 'Refresh all photos'}
+                                </span>
+                              </button>
+                            )}
+                          </div>
                         )}
                       </div>
-                    )}
+                    ) : null}
                   </div>
                 )}
               </div>
@@ -3215,6 +3310,85 @@ onFetchMetadata={() => onFetchTrackMetadata(trk)}
                 <span>Grid</span>
               </button>
             </div>
+          </div>
+
+          {/* Artist Photos Library Controls */}
+          <div
+            className={`p-5 border flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${
+              isPivot
+                ? 'rounded-none bg-white dark:bg-black border-zinc-200 dark:border-white/15'
+                : 'rounded-2xl bg-white dark:bg-[#111318] border-zinc-200 dark:border-white/[0.07]'
+            }`}
+          >
+            <div className="flex items-start gap-3 min-w-0">
+              <Sparkles className="w-5 h-5 text-[var(--accent-primary)] mt-0.5 shrink-0" />
+              <div className="min-w-0">
+                <h2 className="text-sm font-semibold text-zinc-900 dark:text-white">Artist Photos</h2>
+                <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-1">
+                  {isFetchingArtistPhotos && artistPhotoProgressText
+                    ? artistPhotoProgressText
+                    : allArtists.length === 0
+                      ? 'Add music to your library to fetch artist portraits online.'
+                      : allMissingArtistPhotoCount > 0
+                        ? `${allCachedArtistPhotoCount} cached · ${allMissingArtistPhotoCount} missing portraits`
+                        : `All ${allCachedArtistPhotoCount} artist portraits cached`}
+                </p>
+              </div>
+            </div>
+
+            {allArtists.length > 0 && (
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                {isFetchingArtistPhotos ? (
+                  <button
+                    type="button"
+                    onClick={onCancelFetchArtistPhotos}
+                    className={`min-h-[42px] px-4 bg-black/[0.05] dark:bg-white/[0.08] border border-zinc-300 dark:border-white/20 text-xs font-semibold text-zinc-900 dark:text-white inline-flex items-center gap-2 whitespace-nowrap ${
+                      isPivot ? 'rounded-none' : 'rounded-xl'
+                    }`}
+                  >
+                    <Square className="w-3.5 h-3.5 fill-current text-[var(--accent-primary)]" />
+                    <span>Stop</span>
+                  </button>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      disabled={allMissingArtistPhotoCount === 0}
+                      onClick={() => onFetchAllArtistPhotos(allArtists, false)}
+                      className={`min-h-[42px] px-3.5 border text-xs font-semibold inline-flex items-center gap-2 transition-colors whitespace-nowrap ${
+                        isPivot ? 'rounded-none' : 'rounded-xl'
+                      } ${
+                        allMissingArtistPhotoCount > 0
+                          ? 'bg-zinc-100 dark:bg-[#0D0F14] hover:bg-zinc-200 dark:hover:bg-white/[0.08] border-zinc-300 dark:border-white/15 text-zinc-900 dark:text-white'
+                          : 'bg-zinc-100/60 dark:bg-[#0D0F14]/60 border-zinc-200 dark:border-white/[0.06] text-zinc-400 dark:text-zinc-500 cursor-not-allowed'
+                      }`}
+                    >
+                      <Sparkles className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
+                      <span>
+                        {allMissingArtistPhotoCount > 0
+                          ? `Fetch Missing (${allMissingArtistPhotoCount})`
+                          : 'All Cached'}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={allCachedArtistPhotoCount === 0}
+                      onClick={() => onFetchAllArtistPhotos(allArtists, true)}
+                      className={`min-h-[42px] px-3.5 border text-xs font-semibold inline-flex items-center gap-2 transition-colors whitespace-nowrap ${
+                        isPivot ? 'rounded-none' : 'rounded-xl'
+                      } ${
+                        allCachedArtistPhotoCount > 0
+                          ? 'bg-zinc-100 dark:bg-[#0D0F14] hover:bg-zinc-200 dark:hover:bg-white/[0.08] border-zinc-300 dark:border-white/15 text-zinc-900 dark:text-white'
+                          : 'bg-zinc-100/60 dark:bg-[#0D0F14]/60 border-zinc-200 dark:border-white/[0.06] text-zinc-400 dark:text-zinc-500 cursor-not-allowed'
+                      }`}
+                    >
+                      <RefreshCw className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
+                      <span>Re-verify All</span>
+                    </button>
+                  </>
+                )}
+              </div>
+            )}
           </div>
 
           {/* Global Song Speed (bits/sec) Setting Slider */}

@@ -11,10 +11,13 @@ import {
   Moon,
   MoveHorizontal,
   Palette,
+  RefreshCw,
   RotateCcw,
   Shuffle,
   SlidersHorizontal,
   Smartphone,
+  Sparkles,
+  Square,
   Sun,
   Type,
   X,
@@ -50,6 +53,11 @@ interface SettingsModalProps {
   swipeSpeed: SwipeSpeedOption;
   playbackRate: number;
   activeTrackBitrateKbps?: number;
+  artistCount: number;
+  missingArtistPhotoCount: number;
+  cachedArtistPhotoCount: number;
+  isFetchingArtistPhotos: boolean;
+  artistPhotoProgressText: string | null;
   onSelectFont: (font: FontOption) => void;
   onSelectUiScale: (scale: UiScaleOption) => void;
   onToggleLockscreenWidget: (enabled: boolean) => void;
@@ -61,6 +69,9 @@ interface SettingsModalProps {
   onSelectButtonColorScheme: (scheme: ButtonColorScheme) => void;
   onSelectSwipeSpeed: (speed: SwipeSpeedOption) => void;
   onChangePlaybackRate: (rate: number) => void;
+  onFetchMissingArtistPhotos: () => void;
+  onReverifyArtistPhotos: () => void;
+  onCancelFetchArtistPhotos: () => void;
   onOpenEq: () => void;
   onClose: () => void;
 }
@@ -79,6 +90,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   swipeSpeed,
   playbackRate,
   activeTrackBitrateKbps,
+  artistCount,
+  missingArtistPhotoCount,
+  cachedArtistPhotoCount,
+  isFetchingArtistPhotos,
+  artistPhotoProgressText,
   onSelectFont,
   onSelectUiScale,
   onToggleLockscreenWidget,
@@ -90,6 +106,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onSelectButtonColorScheme,
   onSelectSwipeSpeed,
   onChangePlaybackRate,
+  onFetchMissingArtistPhotos,
+  onReverifyArtistPhotos,
+  onCancelFetchArtistPhotos,
   onOpenEq,
   onClose,
 }) => {
@@ -473,6 +492,79 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <span>Grid</span>
             </button>
           </div>
+        </div>
+
+        {/* Artist Photos Library Controls */}
+        <div className="p-3.5 rounded-xl bg-zinc-100 dark:bg-[#0D0F14] border border-zinc-200 dark:border-white/[0.07] space-y-3">
+          <div className="flex items-start gap-3 min-w-0">
+            <Sparkles className="w-4 h-4 text-[var(--accent-primary)] mt-0.5 shrink-0" />
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-semibold text-zinc-900 dark:text-white">Artist Photos</p>
+              <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
+                {isFetchingArtistPhotos && artistPhotoProgressText
+                  ? artistPhotoProgressText
+                  : artistCount === 0
+                    ? 'Add music to your library to fetch artist portraits online'
+                    : missingArtistPhotoCount > 0
+                      ? `${cachedArtistPhotoCount} cached · ${missingArtistPhotoCount} missing portraits`
+                      : `All ${cachedArtistPhotoCount} artist portraits cached`}
+              </p>
+            </div>
+          </div>
+
+          {artistCount > 0 && (
+            <div className="flex flex-wrap items-center gap-2">
+              {isFetchingArtistPhotos ? (
+                <button
+                  type="button"
+                  onClick={onCancelFetchArtistPhotos}
+                  className={`min-h-[38px] px-3.5 bg-black/[0.05] dark:bg-white/[0.08] border border-zinc-300 dark:border-white/20 text-xs font-semibold text-zinc-900 dark:text-white inline-flex items-center gap-2 whitespace-nowrap ${
+                    uiTheme === 'pivot' ? 'rounded-none' : 'rounded-lg'
+                  }`}
+                >
+                  <Square className="w-3 h-3 fill-current text-[var(--accent-primary)]" />
+                  <span>Stop</span>
+                </button>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    disabled={missingArtistPhotoCount === 0}
+                    onClick={onFetchMissingArtistPhotos}
+                    className={`min-h-[38px] px-3 border text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+                      uiTheme === 'pivot' ? 'rounded-none' : 'rounded-lg'
+                    } ${
+                      missingArtistPhotoCount > 0
+                        ? 'bg-white dark:bg-[#12151C] hover:bg-zinc-50 dark:hover:bg-white/[0.08] border-zinc-300 dark:border-white/15 text-zinc-900 dark:text-white'
+                        : 'bg-white/60 dark:bg-[#12151C]/50 border-zinc-200 dark:border-white/[0.06] text-zinc-400 dark:text-zinc-500 cursor-not-allowed'
+                    }`}
+                  >
+                    <Sparkles className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
+                    <span>
+                      {missingArtistPhotoCount > 0
+                        ? `Fetch Missing (${missingArtistPhotoCount})`
+                        : 'All Cached'}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={cachedArtistPhotoCount === 0}
+                    onClick={onReverifyArtistPhotos}
+                    className={`min-h-[38px] px-3 border text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+                      uiTheme === 'pivot' ? 'rounded-none' : 'rounded-lg'
+                    } ${
+                      cachedArtistPhotoCount > 0
+                        ? 'bg-white dark:bg-[#12151C] hover:bg-zinc-50 dark:hover:bg-white/[0.08] border-zinc-300 dark:border-white/15 text-zinc-900 dark:text-white'
+                        : 'bg-white/60 dark:bg-[#12151C]/50 border-zinc-200 dark:border-white/[0.06] text-zinc-400 dark:text-zinc-500 cursor-not-allowed'
+                    }`}
+                  >
+                    <RefreshCw className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
+                    <span>Re-verify All</span>
+                  </button>
+                </>
+              )}
+            </div>
+          )}
         </div>
 
         {/* Global Song Speed (bits/sec) Setting Slider */}
