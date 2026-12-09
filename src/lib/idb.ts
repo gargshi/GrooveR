@@ -1,13 +1,14 @@
-import { AutoScanInterval, ButtonColorScheme, ColorMode, EqSettings, PersistedSettings, Playlist, StorageEstimateInfo, SwipeSpeedOption, Track } from '../types/music';
+import { ArtistPhotoRecord, AutoScanInterval, ButtonColorScheme, ColorMode, EqSettings, PersistedSettings, Playlist, StorageEstimateInfo, SwipeSpeedOption, Track } from '../types/music';
 
 const DB_NAME = 'groover_offline_db';
-const DB_VERSION = 2;
+const DB_VERSION = 3;
 
 const STORE_TRACKS = 'tracks';
 const STORE_AUDIO = 'audioBlobs';
 const STORE_PLAYLISTS = 'playlists';
 const STORE_SETTINGS = 'settings';
 const STORE_FOLDER_HANDLES = 'folderHandles';
+const STORE_ARTIST_PHOTOS = 'artistPhotos';
 
 export const DEFAULT_EQ: EqSettings = {
   enabled: true,
@@ -67,6 +68,9 @@ function openDatabase(): Promise<IDBDatabase> {
       }
       if (!db.objectStoreNames.contains(STORE_FOLDER_HANDLES)) {
         db.createObjectStore(STORE_FOLDER_HANDLES, { keyPath: 'id' });
+      }
+      if (!db.objectStoreNames.contains(STORE_ARTIST_PHOTOS)) {
+        db.createObjectStore(STORE_ARTIST_PHOTOS, { keyPath: 'key' });
       }
     };
     req.onsuccess = () => resolve(req.result);
@@ -364,13 +368,55 @@ export async function clearScanFolderHandle(): Promise<void> {
   });
 }
 
+export async function getAllArtistPhotos(): Promise<ArtistPhotoRecord[]> {
+  return runTx<ArtistPhotoRecord[]>([STORE_ARTIST_PHOTOS], 'readonly', (tx) =>
+    tx.objectStore(STORE_ARTIST_PHOTOS).getAll()
+  );
+}
+
+export async function saveArtistPhoto(record: ArtistPhotoRecord): Promise<void> {
+  const db = await openDatabase();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction([STORE_ARTIST_PHOTOS], 'readwrite');
+    tx.objectStore(STORE_ARTIST_PHOTOS).put(record);
+    tx.oncomplete = () => {
+      db.close();
+      resolve();
+    };
+    tx.onerror = () => {
+      db.close();
+      reject(tx.error ?? new Error('Failed to save artist photo'));
+    };
+  });
+}
+
+export async function deleteArtistPhoto(key: string): Promise<void> {
+  const db = await openDatabase();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction([STORE_ARTIST_PHOTOS], 'readwrite');
+    tx.objectStore(STORE_ARTIST_PHOTOS).delete(key);
+    tx.oncomplete = () => {
+      db.close();
+      resolve();
+    };
+    tx.onerror = () => {
+      db.close();
+      reject(tx.error ?? new Error('Failed to delete artist photo'));
+    };
+  });
+}
+
 export async function clearOfflineLibrary(): Promise<void> {
   const db = await openDatabase();
   return new Promise((resolve, reject) => {
-    const tx = db.transaction([STORE_TRACKS, STORE_AUDIO, STORE_PLAYLISTS], 'readwrite');
+    const tx = db.transaction(
+      [STORE_TRACKS, STORE_AUDIO, STORE_PLAYLISTS, STORE_ARTIST_PHOTOS],
+      'readwrite'
+    );
     tx.objectStore(STORE_TRACKS).clear();
     tx.objectStore(STORE_AUDIO).clear();
     tx.objectStore(STORE_PLAYLISTS).clear();
+    tx.objectStore(STORE_ARTIST_PHOTOS).clear();
     tx.oncomplete = () => {
       db.close();
       resolve();

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Disc3 } from 'lucide-react';
 
 interface CoverArtProps {
@@ -7,6 +7,7 @@ interface CoverArtProps {
   accentColor?: string;
   className?: string;
   iconSize?: string;
+  imageClassName?: string;
 }
 
 export const CoverArt: React.FC<CoverArtProps> = ({
@@ -15,8 +16,13 @@ export const CoverArt: React.FC<CoverArtProps> = ({
   accentColor = '#2E8BFF',
   className = 'w-12 h-12 rounded-xl',
   iconSize = 'w-5 h-5',
+  imageClassName = 'object-cover',
 }) => {
   const [errored, setErrored] = useState(false);
+
+  useEffect(() => {
+    setErrored(false);
+  }, [src]);
 
   if (!src || errored) {
     return (
@@ -41,7 +47,7 @@ export const CoverArt: React.FC<CoverArtProps> = ({
         loading="lazy"
         decoding="async"
         onError={() => setErrored(true)}
-        className="w-full h-full object-cover"
+        className={`w-full h-full ${imageClassName}`}
       />
     </div>
   );

@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import {
   ArrowLeft,
   ArrowUpDown,
+  Camera,
   Check,
   ChevronDown,
   Clock,
@@ -17,6 +18,7 @@ import {
   LayoutGrid,
   List,
   ListMusic,
+  Loader2,
   Maximize2,
   Mic2,
   Monitor,
@@ -35,6 +37,7 @@ import {
   SlidersHorizontal,
   Smartphone,
   Sparkles,
+  Square,
   Sun,
   Trash2,
   Type,
@@ -42,6 +45,7 @@ import {
   X,
   Zap,
 } from 'lucide-react';
+import { isLookupEligibleArtist, normalizeArtistKey } from '../lib/artistPhotoLookup';
 import {
   BUTTON_COLOR_PRESETS,
   FONT_PRESETS,
@@ -149,6 +153,12 @@ interface LibraryViewsProps {
   onEditTrack: (track: Track) => void;
   onFetchTrackMetadata: (track: Track) => void;
   onDeleteTrack: (trackId: string) => void;
+  artistPhotos: Record<string, string>;
+  isFetchingArtistPhotos: boolean;
+  artistPhotoProgressText: string | null;
+  onFetchAllArtistPhotos: (artists: ArtistSummary[]) => void;
+  onCancelFetchArtistPhotos: () => void;
+  onEditArtistPhoto: (artist: ArtistSummary) => void;
   onExportManifest: () => void;
   onClearLibrary: () => Promise<void>;
   onOpenEq: () => void;
@@ -214,6 +224,12 @@ export const LibraryViews: React.FC<LibraryViewsProps> = ({
   onEditTrack,
   onFetchTrackMetadata,
   onDeleteTrack,
+  artistPhotos,
+  isFetchingArtistPhotos,
+  artistPhotoProgressText,
+  onFetchAllArtistPhotos,
+  onCancelFetchArtistPhotos,
+  onEditArtistPhoto,
   onExportManifest,
   onClearLibrary,
   onOpenEq,
@@ -556,6 +572,14 @@ export const LibraryViews: React.FC<LibraryViewsProps> = ({
       .filter((a) => !q || a.name.toLowerCase().includes(q))
       .sort((a, b) => a.name.localeCompare(b.name));
   }, [tracks, searchQuery]);
+
+  const missingArtistPhotoCount = useMemo(
+    () =>
+      artists.filter(
+        (a) => isLookupEligibleArtist(a.name) && !artistPhotos[normalizeArtistKey(a.name)]
+      ).length,
+    [artists, artistPhotos]
+  );
 
   const formatBreakdown = useMemo(() => {
     const map = new Map<string, { count: number; bytes: number }>();
@@ -1497,82 +1521,98 @@ onFetchMetadata={() => onFetchTrackMetadata(trk)}
       {view === 'artists' && (
         <section className="space-y-5">
           {!isPreview && activeArtist ? (
-            <div className="space-y-5">
-              <button
-                type="button"
-                onClick={() => setSelectedArtistName(null)}
-                className="min-h-[44px] inline-flex items-center gap-2 text-sm font-medium text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white"
-              >
-                <ArrowLeft className="w-4 h-4" />
-                <span>All Artists</span>
-              </button>
-
-              <div
-                className={`flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-5 border ${
-                  isPivot
-                    ? 'rounded-none bg-white dark:bg-black border-zinc-200 dark:border-white/15'
-                    : 'rounded-3xl bg-white dark:bg-[#111318] border-zinc-200 dark:border-white/[0.07]'
-                }`}
-              >
-                <div className="flex items-center gap-4">
-                  <CoverArt
-                    src={activeArtist.coverArt}
-                    alt={activeArtist.name}
-                    className={`w-20 h-20 ${isPivot ? 'rounded-none' : 'rounded-full'}`}
-                    iconSize="w-8 h-8"
-                  />
-                  <div>
-                    <h1 className="font-display text-2xl sm:text-3xl font-bold text-zinc-900 dark:text-white">
-                      {activeArtist.name}
-                    </h1>
-                    <p className="text-xs sm:text-sm text-zinc-500 dark:text-zinc-400 mt-1 font-mono-nums">
-                      {activeArtist.albumCount} {activeArtist.albumCount === 1 ? 'album' : 'albums'} ·{' '}
-                      {activeArtist.tracks.length} tracks · {formatDuration(activeArtist.totalDuration)}
-                    </p>
-                  </div>
-                </div>
-                <div className="flex items-center gap-2">
+            (() => {
+              const activeArtistPhoto = artistPhotos[normalizeArtistKey(activeArtist.name)];
+              return (
+                <div className="space-y-5">
                   <button
                     type="button"
-                    onClick={() => onPlayTrackList(activeArtist.tracks, 0)}
-                    className={`min-h-[44px] px-5 bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-[var(--accent-contrast)] text-xs font-semibold inline-flex items-center gap-2 transition-colors ${
-                      isPivot ? 'rounded-none' : 'rounded-xl'
+                    onClick={() => setSelectedArtistName(null)}
+                    className="min-h-[44px] inline-flex items-center gap-2 text-sm font-medium text-zinc-600 dark:text-zinc-300 hover:text-zinc-900 dark:hover:text-white"
+                  >
+                    <ArrowLeft className="w-4 h-4" />
+                    <span>All Artists</span>
+                  </button>
+
+                  <div
+                    className={`flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-5 border ${
+                      isPivot
+                        ? 'rounded-none bg-white dark:bg-black border-zinc-200 dark:border-white/15'
+                        : 'rounded-3xl bg-white dark:bg-[#111318] border-zinc-200 dark:border-white/[0.07]'
                     }`}
                   >
-                    <Play className="w-4 h-4 fill-current" />
-                    <span>Play All</span>
-                  </button>
-                </div>
-              </div>
+                    <div className="flex items-center gap-4 min-w-0">
+                      <CoverArt
+                        src={activeArtistPhoto || activeArtist.coverArt}
+                        alt={activeArtist.name}
+                        className={`w-20 h-20 ${isPivot ? 'rounded-none' : 'rounded-full'}`}
+                        imageClassName={activeArtistPhoto ? 'object-cover object-top' : 'object-cover'}
+                        iconSize="w-8 h-8"
+                      />
+                      <div className="min-w-0">
+                        <h1 className="font-display text-2xl sm:text-3xl font-bold text-zinc-900 dark:text-white truncate">
+                          {activeArtist.name}
+                        </h1>
+                        <p className="text-xs sm:text-sm text-zinc-500 dark:text-zinc-400 mt-1 font-mono-nums">
+                          {activeArtist.albumCount} {activeArtist.albumCount === 1 ? 'album' : 'albums'} ·{' '}
+                          {activeArtist.tracks.length} tracks · {formatDuration(activeArtist.totalDuration)}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => onEditArtistPhoto(activeArtist)}
+                        className={`min-h-[44px] px-4 bg-black/[0.05] dark:bg-white/[0.07] hover:bg-black/[0.09] dark:hover:bg-white/[0.12] border border-zinc-300 dark:border-white/15 text-xs font-semibold text-zinc-900 dark:text-white inline-flex items-center gap-2 transition-colors whitespace-nowrap ${
+                          isPivot ? 'rounded-none' : 'rounded-xl'
+                        }`}
+                      >
+                        <Camera className="w-4 h-4 text-[var(--accent-primary)]" />
+                        <span>Artist Photo</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onPlayTrackList(activeArtist.tracks, 0)}
+                        className={`min-h-[44px] px-5 bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-[var(--accent-contrast)] text-xs font-semibold inline-flex items-center gap-2 transition-colors whitespace-nowrap ${
+                          isPivot ? 'rounded-none' : 'rounded-xl'
+                        }`}
+                      >
+                        <Play className="w-4 h-4 fill-current" />
+                        <span>Play All</span>
+                      </button>
+                    </div>
+                  </div>
 
-              <div
-                className={
-                  isPivot
-                    ? 'space-y-0.5'
-                    : 'divide-y divide-zinc-200/70 dark:divide-white/[0.04] rounded-2xl bg-white dark:bg-[#111318]/60 border border-zinc-200 dark:border-white/[0.06] p-1.5'
-                }
-              >
-                {activeArtist.tracks.map((trk, idx) => (
-                  <TrackRow
-                    key={trk.id}
-                    track={trk}
-                    index={idx}
-                    isActive={trk.id === currentTrackId}
-                    isPlaying={isPlaying}
-                    isPivot={isPivot}
-                    playlists={playlists}
-                    onPlay={() => onPlayTrackList(activeArtist.tracks, idx)}
-                    onPlayNext={() => onPlayNext(trk)}
-                    onAddToQueue={() => onAddToQueue(trk)}
-                    onToggleFavorite={() => onToggleFavorite(trk.id)}
-                    onAddToPlaylist={(plId) => onAddToPlaylist(plId, trk.id)}
-                    onEdit={() => onEditTrack(trk)}
-onFetchMetadata={() => onFetchTrackMetadata(trk)}
-                    onDelete={() => onDeleteTrack(trk.id)}
-                  />
-                ))}
-              </div>
-            </div>
+                  <div
+                    className={
+                      isPivot
+                        ? 'space-y-0.5'
+                        : 'divide-y divide-zinc-200/70 dark:divide-white/[0.04] rounded-2xl bg-white dark:bg-[#111318]/60 border border-zinc-200 dark:border-white/[0.06] p-1.5'
+                    }
+                  >
+                    {activeArtist.tracks.map((trk, idx) => (
+                      <TrackRow
+                        key={trk.id}
+                        track={trk}
+                        index={idx}
+                        isActive={trk.id === currentTrackId}
+                        isPlaying={isPlaying}
+                        isPivot={isPivot}
+                        playlists={playlists}
+                        onPlay={() => onPlayTrackList(activeArtist.tracks, idx)}
+                        onPlayNext={() => onPlayNext(trk)}
+                        onAddToQueue={() => onAddToQueue(trk)}
+                        onToggleFavorite={() => onToggleFavorite(trk.id)}
+                        onAddToPlaylist={(plId) => onAddToPlaylist(plId, trk.id)}
+                        onEdit={() => onEditTrack(trk)}
+                        onFetchMetadata={() => onFetchTrackMetadata(trk)}
+                        onDelete={() => onDeleteTrack(trk.id)}
+                      />
+                    ))}
+                  </div>
+                </div>
+              );
+            })()
           ) : isPivot ? (
             artists.length === 0 ? (
               <div className="py-16 text-center border border-zinc-200 dark:border-white/15 bg-white dark:bg-black">
@@ -1580,6 +1620,40 @@ onFetchMetadata={() => onFetchTrackMetadata(trk)}
               </div>
             ) : (
               <div className="space-y-5">
+                {!isPreview && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-zinc-200 dark:border-white/15">
+                    <p className="text-xs font-mono-nums text-zinc-500 dark:text-zinc-400">
+                      {isFetchingArtistPhotos && artistPhotoProgressText
+                        ? artistPhotoProgressText
+                        : `${artists.length} ${artists.length === 1 ? 'artist' : 'artists'}`}
+                    </p>
+                    {isFetchingArtistPhotos ? (
+                      <button
+                        type="button"
+                        onClick={onCancelFetchArtistPhotos}
+                        className="min-h-[44px] px-3.5 rounded-none bg-black/[0.05] dark:bg-white/[0.08] border border-zinc-300 dark:border-white/20 text-xs font-semibold text-zinc-900 dark:text-white inline-flex items-center gap-2 whitespace-nowrap"
+                      >
+                        <Square className="w-3.5 h-3.5 fill-current text-[var(--accent-primary)]" />
+                        <span>Stop</span>
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => onFetchAllArtistPhotos(artists)}
+                        disabled={missingArtistPhotoCount === 0}
+                        className="min-h-[44px] px-3.5 rounded-none bg-black/[0.05] dark:bg-white/[0.08] hover:bg-black/[0.09] dark:hover:bg-white/[0.14] disabled:opacity-50 border border-zinc-300 dark:border-white/20 text-xs font-semibold text-zinc-900 dark:text-white inline-flex items-center gap-2 transition-colors whitespace-nowrap"
+                      >
+                        <Sparkles className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
+                        <span>
+                          {missingArtistPhotoCount > 0
+                            ? `Fetch Photos (${missingArtistPhotoCount})`
+                            : 'Photos Cached'}
+                        </span>
+                      </button>
+                    )}
+                  </div>
+                )}
+
                 {pivotArtistGroups.map((group) => (
                   <div
                     key={group.letter}
@@ -1598,6 +1672,7 @@ onFetchMetadata={() => onFetchTrackMetadata(trk)}
                     <div className="space-y-3">
                       {group.items.map((art) => {
                         const containsActiveTrack = art.tracks.some((t) => t.id === currentTrackId);
+                        const customPhoto = artistPhotos[normalizeArtistKey(art.name)];
                         return (
                           <button
                             key={art.name}
@@ -1607,9 +1682,10 @@ onFetchMetadata={() => onFetchTrackMetadata(trk)}
                           >
                             <div className="relative w-14 h-14 shrink-0">
                               <CoverArt
-                                src={art.coverArt}
+                                src={customPhoto || art.coverArt}
                                 alt={art.name}
                                 className="w-14 h-14 rounded-none"
+                                imageClassName={customPhoto ? 'object-cover object-top' : 'object-cover'}
                                 iconSize="w-6 h-6"
                               />
                               {containsActiveTrack && (
@@ -1641,38 +1717,75 @@ onFetchMetadata={() => onFetchTrackMetadata(trk)}
             )
           ) : (
             <>
-              <div>
-                <h1 className="font-display text-2xl sm:text-3xl font-bold text-zinc-900 dark:text-white tracking-tight">
-                  Artists
-                </h1>
-                <p className="text-xs sm:text-sm text-zinc-500 dark:text-zinc-400 mt-1 font-mono-nums">
-                  {artists.length} {artists.length === 1 ? 'artist' : 'artists'} in library
-                </p>
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <h1 className="font-display text-2xl sm:text-3xl font-bold text-zinc-900 dark:text-white tracking-tight">
+                    Artists
+                  </h1>
+                  <p className="text-xs sm:text-sm text-zinc-500 dark:text-zinc-400 mt-1 font-mono-nums">
+                    {isFetchingArtistPhotos && artistPhotoProgressText
+                      ? artistPhotoProgressText
+                      : `${artists.length} ${artists.length === 1 ? 'artist' : 'artists'} in library`}
+                  </p>
+                </div>
+
+                {!isPreview && artists.length > 0 && (
+                  <div className="flex items-center gap-2">
+                    {isFetchingArtistPhotos ? (
+                      <button
+                        type="button"
+                        onClick={onCancelFetchArtistPhotos}
+                        className="min-h-[44px] px-4 rounded-xl bg-black/[0.05] dark:bg-white/[0.07] border border-zinc-300 dark:border-white/10 text-xs font-semibold text-zinc-900 dark:text-white inline-flex items-center gap-2 whitespace-nowrap"
+                      >
+                        <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--accent-primary)]" />
+                        <span>Stop Fetching</span>
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => onFetchAllArtistPhotos(artists)}
+                        disabled={missingArtistPhotoCount === 0}
+                        className="min-h-[44px] px-4 rounded-xl bg-white dark:bg-[#111318] hover:bg-zinc-50 dark:hover:bg-[#161922] disabled:opacity-50 border border-zinc-200 dark:border-white/[0.08] text-xs font-semibold text-zinc-900 dark:text-white inline-flex items-center gap-2 transition-colors whitespace-nowrap"
+                      >
+                        <Sparkles className="w-3.5 h-3.5 text-[var(--accent-primary)]" />
+                        <span>
+                          {missingArtistPhotoCount > 0
+                            ? `Fetch Photos (${missingArtistPhotoCount})`
+                            : 'All Photos Cached'}
+                        </span>
+                      </button>
+                    )}
+                  </div>
+                )}
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                {artists.map((art) => (
-                  <button
-                    key={art.name}
-                    type="button"
-                    onClick={() => setSelectedArtistName(art.name)}
-                    className="flex items-center gap-4 p-3.5 rounded-2xl bg-white dark:bg-[#111318] border border-zinc-200 dark:border-white/[0.06] hover:border-zinc-300 dark:hover:border-white/15 hover:bg-zinc-50 dark:hover:bg-[#161922] text-left transition-colors"
-                  >
-                    <CoverArt
-                      src={art.coverArt}
-                      alt={art.name}
-                      className="w-14 h-14 rounded-full"
-                      iconSize="w-6 h-6"
-                    />
-                    <div className="min-w-0 flex-1">
-                      <p className="text-sm font-semibold text-zinc-900 dark:text-white truncate">{art.name}</p>
-                      <p className="text-xs text-zinc-500 dark:text-zinc-400 font-mono-nums mt-0.5">
-                        {art.tracks.length} {art.tracks.length === 1 ? 'track' : 'tracks'} · {art.albumCount}{' '}
-                        {art.albumCount === 1 ? 'album' : 'albums'}
-                      </p>
-                    </div>
-                  </button>
-                ))}
+                {artists.map((art) => {
+                  const customPhoto = artistPhotos[normalizeArtistKey(art.name)];
+                  return (
+                    <button
+                      key={art.name}
+                      type="button"
+                      onClick={() => setSelectedArtistName(art.name)}
+                      className="flex items-center gap-4 p-3.5 rounded-2xl bg-white dark:bg-[#111318] border border-zinc-200 dark:border-white/[0.06] hover:border-zinc-300 dark:hover:border-white/15 hover:bg-zinc-50 dark:hover:bg-[#161922] text-left transition-colors"
+                    >
+                      <CoverArt
+                        src={customPhoto || art.coverArt}
+                        alt={art.name}
+                        className="w-14 h-14 rounded-full"
+                        imageClassName={customPhoto ? 'object-cover object-top' : 'object-cover'}
+                        iconSize="w-6 h-6"
+                      />
+                      <div className="min-w-0 flex-1">
+                        <p className="text-sm font-semibold text-zinc-900 dark:text-white truncate">{art.name}</p>
+                        <p className="text-xs text-zinc-500 dark:text-zinc-400 font-mono-nums mt-0.5">
+                          {art.tracks.length} {art.tracks.length === 1 ? 'track' : 'tracks'} · {art.albumCount}{' '}
+                          {art.albumCount === 1 ? 'album' : 'albums'}
+                        </p>
+                      </div>
+                    </button>
+                  );
+                })}
               </div>
             </>
           )}

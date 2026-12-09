@@ -163,3 +163,11 @@ export interface ArtistSummary {
   coverArt?: string;
   totalDuration: number;
 }
+
+export interface ArtistPhotoRecord {
+  key: string;
+  artistName: string;
+  photoDataUrl: string;
+  source?: string;
+  updatedAt: number;
+}

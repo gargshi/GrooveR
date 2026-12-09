@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ArtistPhotoModal } from './components/ArtistPhotoModal';
 import { EqualizerModal } from './components/EqualizerModal';
 import { LibraryViews } from './components/LibraryViews';
 import { MobileBottomNav } from './components/MobileBottomNav';
@@ -10,20 +11,28 @@ import { SettingsModal } from './components/SettingsModal';
 import { SidebarNav } from './components/SidebarNav';
 import { SmartPlaylistModal } from './components/SmartPlaylistModal';
 import { TrackEditorModal } from './components/TrackEditorModal';
+import {
+  fetchBestArtistPhotoDataUrl,
+  isLookupEligibleArtist,
+  normalizeArtistKey,
+} from './lib/artistPhotoLookup';
 import { GrooveAudioEngine } from './lib/audioEngine';
 import { applyAppFont, applyButtonColorScheme, applyColorMode, applyUiScale } from './lib/fonts';
 import {
   clearOfflineLibrary,
   clearScanFolderHandle,
   DEFAULT_SETTINGS,
+  deleteArtistPhoto,
   deletePlaylist,
   deleteTrackWithAudio,
+  getAllArtistPhotos,
   getAllPlaylists,
   getAllTracks,
   getStorageStats,
   getTrackAudioBlob,
   loadScanFolderHandle,
   loadSettings,
+  saveArtistPhoto,
   savePlaylist,
   saveScanFolderHandle,
   saveSettings,
@@ -34,6 +43,7 @@ import { fetchBestTrackMetadata } from './lib/metadataLookup';
 import { parseAudioFileToTrack } from './lib/metadataParser';
 import { base64ToFile, getNativeFolderScannerPlugin } from './lib/nativeFolderScanner';
 import {
+  ArtistSummary,
   AutoScanInterval,
   ButtonColorScheme,
   ColorMode,
@@ -146,6 +156,10 @@ export default function App() {
   const [isEqOpen, setIsEqOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [editingTrack, setEditingTrack] = useState<Track | null>(null);
+  const [editingArtist, setEditingArtist] = useState<ArtistSummary | null>(null);
+  const [artistPhotos, setArtistPhotos] = useState<Record<string, string>>({});
+  const [isFetchingArtistPhotos, setIsFetchingArtistPhotos] = useState(false);
+  const [artistPhotoProgressText, setArtistPhotoProgressText] = useState<string | null>(null);
   const [playlistModalState, setPlaylistModalState] = useState<{
     open: boolean;
     mode: 'create' | 'rename';
@@ -180,6 +194,9 @@ export default function App() {
   const nativeFolderUriRef = useRef<string | null>(null);
   const fallbackFolderFilesRef = useRef<File[] | null>(null);
   const pendingAndroidFolderPickRef = useRef(false);
+  const cancelArtistFetchRef = useRef(false);
+  const artistPhotosRef = useRef<Record<string, string>>(artistPhotos);
+  artistPhotosRef.current = artistPhotos;
 
   const showToast = useCallback((msg: string) => {
     setToastMessage(msg);
@@ -201,14 +218,29 @@ export default function App() {
     let cancelled = false;
     (async () => {
       try {
-        const [loadedTracks, loadedPlaylists, loadedSettings, loadedFolderHandle] = await Promise.all([
+        const [
+          loadedTracks,
+          loadedPlaylists,
+          loadedSettings,
+          loadedFolderHandle,
+          loadedArtistPhotos,
+        ] = await Promise.all([
           getAllTracks(),
           getAllPlaylists(),
           loadSettings(),
           loadScanFolderHandle<DirectoryHandleLike>(),
+          getAllArtistPhotos(),
         ]);
         if (cancelled) return;
         scanFolderHandleRef.current = loadedFolderHandle;
+
+        const photoMap: Record<string, string> = {};
+        for (const rec of loadedArtistPhotos) {
+          if (rec.key && rec.photoDataUrl) {
+            photoMap[rec.key] = rec.photoDataUrl;
+          }
+        }
+        setArtistPhotos(photoMap);
 
         const nativePlugin = getNativeFolderScannerPlugin();
         if (nativePlugin) {
@@ -360,6 +392,10 @@ export default function App() {
   }, []);
 
   handleHardwareBackRef.current = () => {
+    if (editingArtist !== null) {
+      setEditingArtist(null);
+      return true;
+    }
     if (editingTrack !== null) {
       setEditingTrack(null);
       return true;
@@ -1671,6 +1707,106 @@ export default function App() {
     [showToast]
   );
 
+  const handleSaveArtistPhoto = useCallback(
+    async (artistName: string, photoDataUrl?: string, source?: string) => {
+      const key = normalizeArtistKey(artistName);
+      if (!key) return;
+      if (photoDataUrl) {
+        await saveArtistPhoto({
+          key,
+          artistName,
+          photoDataUrl,
+          source,
+          updatedAt: Date.now(),
+        });
+        setArtistPhotos((prev) => ({ ...prev, [key]: photoDataUrl }));
+        showToast(`Saved photo for ${artistName}`);
+      } else {
+        await deleteArtistPhoto(key);
+        setArtistPhotos((prev) => {
+          const next = { ...prev };
+          delete next[key];
+          return next;
+        });
+        showToast(`Reset ${artistName} to album art`);
+      }
+    },
+    [showToast]
+  );
+
+  const handleCancelFetchArtistPhotos = useCallback(() => {
+    cancelArtistFetchRef.current = true;
+    showToast('Stopping artist photo fetch...');
+  }, [showToast]);
+
+  const handleFetchAllArtistPhotos = useCallback(
+    async (artistList: ArtistSummary[]) => {
+      if (isFetchingArtistPhotos) return;
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        showToast('Connect to the internet to fetch artist photos');
+        return;
+      }
+
+      const targets = artistList.filter(
+        (a) => isLookupEligibleArtist(a.name) && !artistPhotosRef.current[normalizeArtistKey(a.name)]
+      );
+      if (targets.length === 0) {
+        showToast('All artists already have photos');
+        return;
+      }
+
+      cancelArtistFetchRef.current = false;
+      setIsFetchingArtistPhotos(true);
+      let fetchedCount = 0;
+
+      try {
+        for (let i = 0; i < targets.length; i++) {
+          if (cancelArtistFetchRef.current) break;
+          const art = targets[i];
+          setArtistPhotoProgressText(`Fetching ${i + 1} of ${targets.length}: ${art.name}`);
+          try {
+            const result = await fetchBestArtistPhotoDataUrl(art.name);
+            if (result && !cancelArtistFetchRef.current) {
+              const key = normalizeArtistKey(art.name);
+              await saveArtistPhoto({
+                key,
+                artistName: art.name,
+                photoDataUrl: result.dataUrl,
+                source: result.source,
+                updatedAt: Date.now(),
+              });
+              setArtistPhotos((prev) => ({ ...prev, [key]: result.dataUrl }));
+              fetchedCount += 1;
+            }
+          } catch {
+            // Continue fetching remaining artists if one fails
+          }
+        }
+
+        if (cancelArtistFetchRef.current) {
+          showToast(
+            fetchedCount > 0
+              ? `Stopped — saved ${fetchedCount} artist ${fetchedCount === 1 ? 'photo' : 'photos'}`
+              : 'Stopped artist photo fetch'
+          );
+        } else if (fetchedCount > 0) {
+          showToast(
+            `Saved ${fetchedCount} of ${targets.length} artist ${
+              fetchedCount === 1 ? 'photo' : 'photos'
+            }`
+          );
+        } else {
+          showToast('No matching artist portraits found — tap an artist to search manually');
+        }
+      } finally {
+        setIsFetchingArtistPhotos(false);
+        setArtistPhotoProgressText(null);
+        cancelArtistFetchRef.current = false;
+      }
+    },
+    [isFetchingArtistPhotos, showToast]
+  );
+
   const handleDeleteTrack = useCallback(
     async (trackId: string) => {
       const target = tracksRef.current.find((t) => t.id === trackId);
@@ -1849,10 +1985,12 @@ export default function App() {
   }, [tracks, playlists, showToast]);
 
   const handleClearLibrary = useCallback(async () => {
+    cancelArtistFetchRef.current = true;
     engine.pause();
     await clearOfflineLibrary();
     setTracks([]);
     setPlaylists([]);
+    setArtistPhotos({});
     setQueueIds([]);
     setCurrentQueueIndex(-1);
     shuffleHistoryIdsRef.current = [];
@@ -2037,6 +2175,12 @@ export default function App() {
               onEditTrack={(trk) => setEditingTrack(trk)}
               onFetchTrackMetadata={(trk) => void handleFetchTrackMetadata(trk)}
               onDeleteTrack={(id) => void handleDeleteTrack(id)}
+              artistPhotos={artistPhotos}
+              isFetchingArtistPhotos={isFetchingArtistPhotos}
+              artistPhotoProgressText={artistPhotoProgressText}
+              onFetchAllArtistPhotos={(list) => void handleFetchAllArtistPhotos(list)}
+              onCancelFetchArtistPhotos={handleCancelFetchArtistPhotos}
+              onEditArtistPhoto={(art) => setEditingArtist(art)}
               onExportManifest={handleExportManifest}
               onClearLibrary={handleClearLibrary}
               onOpenEq={() => setIsEqOpen(true)}
@@ -2284,6 +2428,15 @@ export default function App() {
         track={editingTrack}
         onSave={handleSaveTrackMetadata}
         onClose={() => setEditingTrack(null)}
+      />
+
+      {/* Offline Artist Portrait Search & Custom Photo Editor */}
+      <ArtistPhotoModal
+        artist={editingArtist}
+        customPhoto={editingArtist ? artistPhotos[normalizeArtistKey(editingArtist.name)] : undefined}
+        uiTheme={settings.uiTheme}
+        onSave={handleSaveArtistPhoto}
+        onClose={() => setEditingArtist(null)}
       />
 
       {/* Create / Rename Playlist Modal */}
