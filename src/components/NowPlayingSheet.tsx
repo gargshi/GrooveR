@@ -85,9 +85,9 @@ export const NowPlayingSheet: React.FC<NowPlayingSheetProps> = ({
 
   useEffect(() => {
     if (!isOpen) return;
-    const audio = audioEngine.element;
     const syncTime = () => {
       if (document.hidden) return;
+      const audio = audioEngine.element;
       setCurrentTime(Number.isFinite(audio.currentTime) ? audio.currentTime : 0);
     };
 
@@ -97,16 +97,20 @@ export const NowPlayingSheet: React.FC<NowPlayingSheetProps> = ({
       if (!document.hidden) syncTime();
     };
 
-    audio.addEventListener('timeupdate', syncTime);
-    audio.addEventListener('seeked', syncTime);
+    if (isPlaying && !isDocHidden) {
+      audioEngine.addAudioListener('timeupdate', syncTime);
+    }
+    audioEngine.addAudioListener('seeked', syncTime);
     document.addEventListener('visibilitychange', onVis);
 
     return () => {
-      audio.removeEventListener('timeupdate', syncTime);
-      audio.removeEventListener('seeked', syncTime);
+      if (isPlaying && !isDocHidden) {
+        audioEngine.removeAudioListener('timeupdate', syncTime);
+      }
+      audioEngine.removeAudioListener('seeked', syncTime);
       document.removeEventListener('visibilitychange', onVis);
     };
-  }, [isOpen, audioEngine, trackId]);
+  }, [isOpen, isPlaying, isDocHidden, audioEngine, trackId]);
 
   useEffect(() => {
     const shouldAnimate = isOpen && Boolean(currentTrack) && panelTab === 'art' && isPlaying && !isDocHidden;

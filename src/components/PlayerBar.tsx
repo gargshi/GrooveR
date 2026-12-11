@@ -80,10 +80,10 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
       typeof window.matchMedia === 'function'
         ? window.matchMedia('(min-width: 1024px)')
         : null;
-    const audio = audioEngine.element;
 
     const syncTime = () => {
       if ((mq && !mq.matches) || document.hidden) return;
+      const audio = audioEngine.element;
       setCurrentTime(Number.isFinite(audio.currentTime) ? audio.currentTime : 0);
     };
 
@@ -93,8 +93,10 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
       syncTime();
     };
 
-    audio.addEventListener('timeupdate', syncTime);
-    audio.addEventListener('seeked', syncTime);
+    if (isPlaying) {
+      audioEngine.addAudioListener('timeupdate', syncTime);
+    }
+    audioEngine.addAudioListener('seeked', syncTime);
     document.addEventListener('visibilitychange', onVisibilityOrResize);
     if (mq) {
       if (typeof mq.addEventListener === 'function') {
@@ -105,8 +107,10 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
     }
 
     return () => {
-      audio.removeEventListener('timeupdate', syncTime);
-      audio.removeEventListener('seeked', syncTime);
+      if (isPlaying) {
+        audioEngine.removeAudioListener('timeupdate', syncTime);
+      }
+      audioEngine.removeAudioListener('seeked', syncTime);
       document.removeEventListener('visibilitychange', onVisibilityOrResize);
       if (mq) {
         if (typeof mq.removeEventListener === 'function') {
@@ -116,7 +120,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
         }
       }
     };
-  }, [audioEngine, trackId]);
+  }, [audioEngine, isPlaying, trackId]);
 
   const safeDuration = duration > 0 ? duration : currentTrack?.duration || 0;
   const progress = safeDuration > 0 ? Math.min(100, (currentTime / safeDuration) * 100) : 0;

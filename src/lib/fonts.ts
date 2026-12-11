@@ -201,6 +201,11 @@ export function applyColorMode(mode: ColorMode): void {
   root.style.colorScheme = resolved;
 }
 
+export function applyReduceVisualEffects(enabled: boolean): void {
+  if (typeof document === 'undefined') return;
+  document.documentElement.classList.toggle('reduce-blur', enabled);
+}
+
 export function applyButtonColorScheme(
   scheme: ButtonColorScheme,
   colorMode: ColorMode = 'dark'

@@ -116,6 +116,8 @@ export type SwipeSpeedOption = 'fast' | 'elegant' | 'slow';
 
 export type AutoScanInterval = 0 | 5 | 15 | 30 | 60 | 360;
 
+export type PauseStandbyTimeoutMinutes = 0 | 5 | 15 | 30;
+
 export interface PersistedSettings {
   id: string;
   volume: number;
@@ -137,6 +139,9 @@ export interface PersistedSettings {
   scanOnStartup: boolean;
   scanFolderName: string | null;
   lastScanAt: number | null;
+  reduceVisualEffects: boolean;
+  hardwareAudioBypass: boolean;
+  pauseStandbyTimeoutMinutes: PauseStandbyTimeoutMinutes;
   eq: EqSettings;
   lastTrackId?: string;
 }

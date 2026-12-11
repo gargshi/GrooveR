@@ -1,6 +1,9 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  BatteryCharging,
   ChevronDown,
+  Clock,
+  Cpu,
   Gauge,
   Layers,
   LayoutGrid,
@@ -33,6 +36,7 @@ import {
   ButtonColorScheme,
   ColorMode,
   FontOption,
+  PauseStandbyTimeoutMinutes,
   SongsDisplayMode,
   SwipeSpeedOption,
   UiScaleOption,
@@ -69,6 +73,12 @@ interface SettingsModalProps {
   onSelectButtonColorScheme: (scheme: ButtonColorScheme) => void;
   onSelectSwipeSpeed: (speed: SwipeSpeedOption) => void;
   onChangePlaybackRate: (rate: number) => void;
+  reduceVisualEffects: boolean;
+  onToggleReduceVisualEffects: (enabled: boolean) => void;
+  hardwareAudioBypass: boolean;
+  onToggleHardwareAudioBypass: (enabled: boolean) => void;
+  pauseStandbyTimeoutMinutes: PauseStandbyTimeoutMinutes;
+  onChangePauseStandbyTimeoutMinutes: (minutes: PauseStandbyTimeoutMinutes) => void;
   onFetchMissingArtistPhotos: () => void;
   onReverifyArtistPhotos: () => void;
   onCancelFetchArtistPhotos: () => void;
@@ -106,6 +116,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onSelectButtonColorScheme,
   onSelectSwipeSpeed,
   onChangePlaybackRate,
+  reduceVisualEffects,
+  onToggleReduceVisualEffects,
+  hardwareAudioBypass,
+  onToggleHardwareAudioBypass,
+  pauseStandbyTimeoutMinutes,
+  onChangePauseStandbyTimeoutMinutes,
   onFetchMissingArtistPhotos,
   onReverifyArtistPhotos,
   onCancelFetchArtistPhotos,
@@ -717,6 +733,113 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               }`}
             />
           </button>
+        </div>
+
+        {/* Battery & Performance */}
+        <div className="p-3.5 rounded-xl bg-zinc-100 dark:bg-[#0D0F14] border border-zinc-200 dark:border-white/[0.07] space-y-3">
+          <div className="flex items-center gap-2 text-xs font-semibold text-zinc-700 dark:text-zinc-300">
+            <BatteryCharging className="w-4 h-4 text-[var(--accent-primary)]" />
+            <span>Battery &amp; Performance</span>
+          </div>
+
+          <div className="flex items-center justify-between gap-3 pt-2 border-t border-zinc-200/80 dark:border-white/[0.06]">
+            <div className="flex items-start gap-2.5 min-w-0">
+              <Sparkles className="w-4 h-4 text-[var(--accent-primary)] mt-0.5 shrink-0" />
+              <div className="min-w-0">
+                <p className="text-xs font-semibold text-zinc-900 dark:text-white">
+                  Reduce Glass Blur Effects
+                </p>
+                <p className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-0.5">
+                  Replaces backdrop blur with solid surfaces to reduce GPU draw power
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={reduceVisualEffects}
+              onClick={() => onToggleReduceVisualEffects(!reduceVisualEffects)}
+              className={`relative w-12 h-7 rounded-full transition-colors shrink-0 ${
+                reduceVisualEffects ? 'bg-[var(--accent-primary)]' : 'bg-zinc-300 dark:bg-white/15'
+              }`}
+              aria-label="Toggle reduce glass blur effects"
+            >
+              <span
+                className={`block w-5 h-5 rounded-full bg-white shadow transition-transform ${
+                  reduceVisualEffects ? 'translate-x-6' : 'translate-x-1'
+                }`}
+              />
+            </button>
+          </div>
+
+          <div className="flex items-center justify-between gap-3 pt-2 border-t border-zinc-200/80 dark:border-white/[0.06]">
+            <div className="flex items-start gap-2.5 min-w-0">
+              <Cpu className="w-4 h-4 text-[var(--accent-primary)] mt-0.5 shrink-0" />
+              <div className="min-w-0">
+                <p className="text-xs font-semibold text-zinc-900 dark:text-white">
+                  Hardware Audio Offload
+                </p>
+                <p className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-0.5">
+                  Auto-detach EQ graph when Flat &amp; Visualizer is closed
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={hardwareAudioBypass}
+              onClick={() => onToggleHardwareAudioBypass(!hardwareAudioBypass)}
+              className={`relative w-12 h-7 rounded-full transition-colors shrink-0 ${
+                hardwareAudioBypass ? 'bg-[var(--accent-primary)]' : 'bg-zinc-300 dark:bg-white/15'
+              }`}
+              aria-label="Toggle hardware audio offload"
+            >
+              <span
+                className={`block w-5 h-5 rounded-full bg-white shadow transition-transform ${
+                  hardwareAudioBypass ? 'translate-x-6' : 'translate-x-1'
+                }`}
+              />
+            </button>
+          </div>
+
+          <div className="pt-2 border-t border-zinc-200/80 dark:border-white/[0.06] space-y-2">
+            <div className="flex items-center gap-2 text-xs font-semibold text-zinc-900 dark:text-white">
+              <Clock className="w-3.5 h-3.5 text-[var(--accent-primary)] shrink-0" />
+              <span>Paused Lockscreen Standby</span>
+            </div>
+            <div
+              role="radiogroup"
+              aria-label="Paused lockscreen standby timeout"
+              className="grid grid-cols-4 gap-1.5"
+            >
+              {(
+                [
+                  { value: 0, label: 'Off' },
+                  { value: 5, label: '5m' },
+                  { value: 15, label: '15m' },
+                  { value: 30, label: '30m' },
+                ] as const
+              ).map((opt) => {
+                const selected = pauseStandbyTimeoutMinutes === opt.value;
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    role="radio"
+                    aria-checked={selected}
+                    onClick={() => onChangePauseStandbyTimeoutMinutes(opt.value)}
+                    className={`min-h-[38px] px-2 py-1.5 rounded-lg text-xs font-semibold font-mono-nums border transition-colors ${
+                      selected
+                        ? 'bg-[var(--accent-tint)] border-[var(--accent-border)] text-zinc-900 dark:text-white'
+                        : 'bg-white dark:bg-[#12151C] border-zinc-200 dark:border-white/[0.06] text-zinc-700 dark:text-zinc-300 hover:border-zinc-300 dark:hover:border-white/15'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
         </div>
 
         {/* Typography Dropdown */}

@@ -145,6 +145,14 @@ html.light input[type="range"].groover-range::-moz-range-thumb {
   box-shadow: 0 1px 4px rgba(15, 23, 42, 0.28);
 }
 
+html.reduce-blur .backdrop-blur-sm,
+html.reduce-blur .backdrop-blur-md,
+html.reduce-blur .backdrop-blur-lg,
+html.reduce-blur .backdrop-blur-xl {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;

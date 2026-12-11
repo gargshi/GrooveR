@@ -17,7 +17,13 @@ import {
   normalizeArtistKey,
 } from './lib/artistPhotoLookup';
 import { GrooveAudioEngine } from './lib/audioEngine';
-import { applyAppFont, applyButtonColorScheme, applyColorMode, applyUiScale } from './lib/fonts';
+import {
+  applyAppFont,
+  applyButtonColorScheme,
+  applyColorMode,
+  applyReduceVisualEffects,
+  applyUiScale,
+} from './lib/fonts';
 import { buildArtistSummaries } from './lib/formatters';
 import {
   clearOfflineLibrary,
@@ -52,6 +58,7 @@ import {
   EqSettings,
   FontOption,
   LibraryView,
+  PauseStandbyTimeoutMinutes,
   PersistedSettings,
   Playlist,
   RepeatMode,
@@ -279,6 +286,8 @@ export default function App() {
         applyUiScale(loadedSettings.uiScale);
         applyColorMode(loadedSettings.colorMode);
         applyButtonColorScheme(loadedSettings.buttonColorScheme, loadedSettings.colorMode);
+        applyReduceVisualEffects(loadedSettings.reduceVisualEffects);
+        engine.setHardwareAudioBypass(loadedSettings.hardwareAudioBypass);
         engine.setVolume(loadedSettings.volume, loadedSettings.isMuted);
         engine.setPlaybackRate(loadedSettings.playbackRate);
         engine.applyEq(loadedSettings.eq);
@@ -353,6 +362,14 @@ export default function App() {
   useEffect(() => {
     engine.setPlaybackRate(settings.playbackRate);
   }, [engine, settings.playbackRate]);
+
+  useEffect(() => {
+    applyReduceVisualEffects(settings.reduceVisualEffects);
+  }, [settings.reduceVisualEffects]);
+
+  useEffect(() => {
+    engine.setHardwareAudioBypass(settings.hardwareAudioBypass);
+  }, [engine, settings.hardwareAudioBypass]);
 
   // Auto-hide scrollbars after 5 seconds of inactivity; reveal immediately on any action
   useEffect(() => {
@@ -807,49 +824,52 @@ export default function App() {
     }
   }, [currentTrack, tracks, isPlaying, engine, settings.eq, playQueueAtIndex]);
 
-  // Audio Element Event Binding (App only listens to lifecycle/seek/rate events — not 4Hz timeupdate)
+  // Audio Element Event Binding (uses engine listener registry so listeners survive hardware DSP offload)
   useEffect(() => {
-    const audio = engine.element;
-
     const onDurationResolved = () => {
+      const audio = engine.element;
       if (Number.isFinite(audio.duration) && audio.duration > 0) {
         setDuration(audio.duration);
         syncMediaPosition(audio.currentTime || 0, audio.duration, !audio.paused);
       }
     };
     const onSeeked = () => {
+      const audio = engine.element;
       const pos = audio.currentTime || 0;
       syncMediaPosition(pos, undefined, !audio.paused);
     };
     const onRateChange = () => {
+      const audio = engine.element;
       syncMediaPosition(audio.currentTime || 0, undefined, !audio.paused);
     };
     const onPlay = () => {
+      const audio = engine.element;
       setIsPlaying(true);
       syncMediaPosition(audio.currentTime || 0, undefined, true);
     };
     const onPause = () => {
+      const audio = engine.element;
       setIsPlaying(false);
       syncMediaPosition(audio.currentTime || 0, undefined, false);
     };
     const onEnded = () => handleNext();
 
-    audio.addEventListener('loadedmetadata', onDurationResolved);
-    audio.addEventListener('durationchange', onDurationResolved);
-    audio.addEventListener('seeked', onSeeked);
-    audio.addEventListener('ratechange', onRateChange);
-    audio.addEventListener('play', onPlay);
-    audio.addEventListener('pause', onPause);
-    audio.addEventListener('ended', onEnded);
+    engine.addAudioListener('loadedmetadata', onDurationResolved);
+    engine.addAudioListener('durationchange', onDurationResolved);
+    engine.addAudioListener('seeked', onSeeked);
+    engine.addAudioListener('ratechange', onRateChange);
+    engine.addAudioListener('play', onPlay);
+    engine.addAudioListener('pause', onPause);
+    engine.addAudioListener('ended', onEnded);
 
     return () => {
-      audio.removeEventListener('loadedmetadata', onDurationResolved);
-      audio.removeEventListener('durationchange', onDurationResolved);
-      audio.removeEventListener('seeked', onSeeked);
-      audio.removeEventListener('ratechange', onRateChange);
-      audio.removeEventListener('play', onPlay);
-      audio.removeEventListener('pause', onPause);
-      audio.removeEventListener('ended', onEnded);
+      engine.removeAudioListener('loadedmetadata', onDurationResolved);
+      engine.removeAudioListener('durationchange', onDurationResolved);
+      engine.removeAudioListener('seeked', onSeeked);
+      engine.removeAudioListener('ratechange', onRateChange);
+      engine.removeAudioListener('play', onPlay);
+      engine.removeAudioListener('pause', onPause);
+      engine.removeAudioListener('ended', onEnded);
     };
   }, [engine, handleNext, syncMediaPosition]);
 
@@ -890,6 +910,29 @@ export default function App() {
     currentTrack?.coverArt,
     isPlaying,
     settings.lockscreenWidget,
+  ]);
+
+  // Auto-release paused lockscreen/notification media session after configured standby timeout
+  useEffect(() => {
+    if (
+      isPlaying ||
+      !currentTrack ||
+      !settings.lockscreenWidget ||
+      settings.pauseStandbyTimeoutMinutes <= 0
+    ) {
+      return;
+    }
+    const timeoutMs = settings.pauseStandbyTimeoutMinutes * 60_000;
+    const timer = window.setTimeout(() => {
+      engine.releasePausedSession();
+    }, timeoutMs);
+    return () => window.clearTimeout(timer);
+  }, [
+    engine,
+    isPlaying,
+    currentTrack,
+    settings.lockscreenWidget,
+    settings.pauseStandbyTimeoutMinutes,
   ]);
 
   // Sync playback rate changes immediately to lockscreen & status bar widget
@@ -2300,6 +2343,20 @@ export default function App() {
                 updateSettings((prev) => ({ ...prev, playbackRate: clamped }));
                 syncMediaPosition();
               }}
+              reduceVisualEffects={settings.reduceVisualEffects}
+              onToggleReduceVisualEffects={(enabled: boolean) => {
+                applyReduceVisualEffects(enabled);
+                updateSettings((prev) => ({ ...prev, reduceVisualEffects: enabled }));
+              }}
+              hardwareAudioBypass={settings.hardwareAudioBypass}
+              onToggleHardwareAudioBypass={(enabled: boolean) => {
+                engine.setHardwareAudioBypass(enabled);
+                updateSettings((prev) => ({ ...prev, hardwareAudioBypass: enabled }));
+              }}
+              pauseStandbyTimeoutMinutes={settings.pauseStandbyTimeoutMinutes}
+              onChangePauseStandbyTimeoutMinutes={(minutes: PauseStandbyTimeoutMinutes) =>
+                updateSettings((prev) => ({ ...prev, pauseStandbyTimeoutMinutes: minutes }))
+              }
               onTogglePlay={() => void handleTogglePlay()}
               backHandlerRef={libraryBackHandlerRef}
             />
@@ -2499,6 +2556,20 @@ export default function App() {
           updateSettings((prev) => ({ ...prev, playbackRate: clamped }));
           syncMediaPosition();
         }}
+        reduceVisualEffects={settings.reduceVisualEffects}
+        onToggleReduceVisualEffects={(enabled: boolean) => {
+          applyReduceVisualEffects(enabled);
+          updateSettings((prev) => ({ ...prev, reduceVisualEffects: enabled }));
+        }}
+        hardwareAudioBypass={settings.hardwareAudioBypass}
+        onToggleHardwareAudioBypass={(enabled: boolean) => {
+          engine.setHardwareAudioBypass(enabled);
+          updateSettings((prev) => ({ ...prev, hardwareAudioBypass: enabled }));
+        }}
+        pauseStandbyTimeoutMinutes={settings.pauseStandbyTimeoutMinutes}
+        onChangePauseStandbyTimeoutMinutes={(minutes: PauseStandbyTimeoutMinutes) =>
+          updateSettings((prev) => ({ ...prev, pauseStandbyTimeoutMinutes: minutes }))
+        }
         onFetchMissingArtistPhotos={() => void handleFetchAllArtistPhotos(allArtists, false)}
         onReverifyArtistPhotos={() => void handleFetchAllArtistPhotos(allArtists, true)}
         onCancelFetchArtistPhotos={handleCancelFetchArtistPhotos}

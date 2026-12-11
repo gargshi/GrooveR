@@ -45,9 +45,9 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
   const trackId = currentTrack?.id ?? null;
 
   useEffect(() => {
-    const audio = audioEngine.element;
     const syncBar = () => {
       if (document.hidden || !progressBarRef.current) return;
+      const audio = audioEngine.element;
       const safeDur =
         Number.isFinite(audio.duration) && audio.duration > 0
           ? audio.duration
@@ -55,8 +55,8 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
           ? duration
           : trackDuration;
       const pos = Number.isFinite(audio.currentTime) ? audio.currentTime : 0;
-      const pct = safeDur > 0 ? Math.max(0, Math.min(100, (pos / safeDur) * 100)) : 0;
-      progressBarRef.current.style.width = `${pct}%`;
+      const ratio = safeDur > 0 ? Math.max(0, Math.min(1, pos / safeDur)) : 0;
+      progressBarRef.current.style.transform = `scaleX(${ratio})`;
     };
 
     syncBar();
@@ -65,20 +65,24 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
       if (!document.hidden) syncBar();
     };
 
-    audio.addEventListener('timeupdate', syncBar);
-    audio.addEventListener('seeked', syncBar);
-    audio.addEventListener('loadedmetadata', syncBar);
-    audio.addEventListener('durationchange', syncBar);
+    if (isPlaying) {
+      audioEngine.addAudioListener('timeupdate', syncBar);
+    }
+    audioEngine.addAudioListener('seeked', syncBar);
+    audioEngine.addAudioListener('loadedmetadata', syncBar);
+    audioEngine.addAudioListener('durationchange', syncBar);
     document.addEventListener('visibilitychange', onVisibilityChange);
 
     return () => {
-      audio.removeEventListener('timeupdate', syncBar);
-      audio.removeEventListener('seeked', syncBar);
-      audio.removeEventListener('loadedmetadata', syncBar);
-      audio.removeEventListener('durationchange', syncBar);
+      if (isPlaying) {
+        audioEngine.removeAudioListener('timeupdate', syncBar);
+      }
+      audioEngine.removeAudioListener('seeked', syncBar);
+      audioEngine.removeAudioListener('loadedmetadata', syncBar);
+      audioEngine.removeAudioListener('durationchange', syncBar);
       document.removeEventListener('visibilitychange', onVisibilityChange);
     };
-  }, [audioEngine, duration, trackDuration, trackId]);
+  }, [audioEngine, duration, isPlaying, trackDuration, trackId]);
 
   const isPivot = uiTheme === 'pivot';
   if (isPivot && !currentTrack) return null;
@@ -94,12 +98,12 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
       {/* Compact Mini-Player */}
       {currentTrack && (
         <div className="relative border-b border-zinc-200/80 dark:border-white/[0.06]">
-          {/* Hairline seek indicator */}
-          <div className="absolute top-0 left-0 right-0 h-[2px] bg-zinc-200 dark:bg-white/10">
+          {/* Hairline seek indicator (GPU scaleX, zero layout recalculation) */}
+          <div className="absolute top-0 left-0 right-0 h-[2px] bg-zinc-200 dark:bg-white/10 overflow-hidden">
             <div
               ref={progressBarRef}
-              className="h-full bg-[var(--accent-primary)] transition-[width] duration-150 ease-linear"
-              style={{ width: '0%' }}
+              className="w-full h-full bg-[var(--accent-primary)] origin-left"
+              style={{ transform: 'scaleX(0)' }}
             />
           </div>
 

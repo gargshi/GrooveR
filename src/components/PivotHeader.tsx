@@ -163,8 +163,9 @@ export const PivotHeader: React.FC<PivotHeaderProps> = ({
             transition: disableHeaderMotion
               ? 'none'
               : `transform ${swipeDurationMs}ms cubic-bezier(0.22, 1, 0.36, 1)`,
+            willChange: isSwiping || t > 0 ? 'transform' : 'auto',
           }}
-          className="flex items-baseline gap-6 sm:gap-8 w-max will-change-transform"
+          className="flex items-baseline gap-6 sm:gap-8 w-max"
         >
           {TRIPLED_TABS.map((tab, idx) => {
             const isSlotActive = idx === slotIndex;

@@ -22,8 +22,11 @@ export class GrooveAudioEngine {
   private lastEq: EqSettings | null = null;
   private isEqChainConnected = false;
   private visualizerActive = false;
+  private hardwareAudioBypass = true;
+  private isDetachingGraph = false;
   private suspendTimer: number | null = null;
   private binScratch: number[] = [];
+  private trackedListeners = new Map<string, Set<EventListener>>();
 
   private lastSyncedTrack: Track | null = null;
   private lastMediaEnabled = false;
@@ -38,28 +41,62 @@ export class GrooveAudioEngine {
     onSeek: (time: number) => void;
   } | null = null;
 
+  private readonly handleInternalPlay = (): void => {
+    this.cancelPendingSuspend();
+    if (this.ctx && this.ctx.state === 'suspended') {
+      void this.ctx.resume().catch(() => {});
+    }
+  };
+
+  private readonly handleInternalPause = (): void => {
+    if (this.audio.paused) {
+      this.scheduleSuspend();
+    }
+  };
+
   constructor() {
     this.audio = new Audio();
-    this.audio.preload = 'auto';
+    this.audio.preload = 'metadata';
     this.audio.crossOrigin = 'anonymous';
     this.setPlaybackRate(1);
+    this.bindInternalListeners(this.audio);
+  }
 
-    this.audio.addEventListener('play', () => {
-      this.cancelPendingSuspend();
-      if (this.ctx && this.ctx.state === 'suspended') {
-        void this.ctx.resume().catch(() => {});
-      }
-    });
+  private bindInternalListeners(target: HTMLAudioElement): void {
+    target.addEventListener('play', this.handleInternalPlay);
+    target.addEventListener('pause', this.handleInternalPause);
+  }
 
-    this.audio.addEventListener('pause', () => {
-      if (this.audio.paused) {
-        this.scheduleSuspend();
-      }
-    });
+  private unbindInternalListeners(target: HTMLAudioElement): void {
+    target.removeEventListener('play', this.handleInternalPlay);
+    target.removeEventListener('pause', this.handleInternalPause);
   }
 
   get element(): HTMLAudioElement {
     return this.audio;
+  }
+
+  addAudioListener(type: string, listener: EventListener): void {
+    let set = this.trackedListeners.get(type);
+    if (!set) {
+      set = new Set();
+      this.trackedListeners.set(type, set);
+    }
+    if (!set.has(listener)) {
+      set.add(listener);
+      this.audio.addEventListener(type, listener);
+    }
+  }
+
+  removeAudioListener(type: string, listener: EventListener): void {
+    const set = this.trackedListeners.get(type);
+    if (set) {
+      set.delete(listener);
+      if (set.size === 0) {
+        this.trackedListeners.delete(type);
+      }
+    }
+    this.audio.removeEventListener(type, listener);
   }
 
   private cancelPendingSuspend(): void {
@@ -192,11 +229,124 @@ export class GrooveAudioEngine {
     this.preampNode.gain.setTargetAtTime(preampLinear, this.ctx.currentTime, 0.04);
   }
 
+  private detachGraphIfIdle(): void {
+    if (
+      !this.hardwareAudioBypass ||
+      !this.ctx ||
+      this.visualizerActive ||
+      this.hasActiveEq(this.lastEq) ||
+      this.isDetachingGraph
+    ) {
+      return;
+    }
+
+    this.isDetachingGraph = true;
+    try {
+      this.cancelPendingSuspend();
+      const oldAudio = this.audio;
+      const oldCtx = this.ctx;
+      const savedSrc = this.currentUrl || oldAudio.currentSrc || oldAudio.src;
+      const wasPlaying = !oldAudio.paused && !oldAudio.ended;
+      const savedTime =
+        Number.isFinite(oldAudio.currentTime) && oldAudio.currentTime > 0
+          ? oldAudio.currentTime
+          : 0;
+      const savedVol = oldAudio.volume;
+      const savedMuted = oldAudio.muted;
+
+      const lastFilter = this.filters[this.filters.length - 1];
+      try {
+        this.source?.disconnect();
+      } catch {
+        // ignore
+      }
+      try {
+        lastFilter?.disconnect();
+      } catch {
+        // ignore
+      }
+      try {
+        this.analyser?.disconnect();
+      } catch {
+        // ignore
+      }
+
+      this.ctx = null;
+      this.source = null;
+      this.preampNode = null;
+      this.analyser = null;
+      this.filters = [];
+      this.freqData = null;
+      this.isEqChainConnected = false;
+
+      this.unbindInternalListeners(oldAudio);
+      for (const [type, set] of this.trackedListeners.entries()) {
+        for (const fn of set) {
+          oldAudio.removeEventListener(type, fn);
+        }
+      }
+      oldAudio.pause();
+      oldAudio.removeAttribute('src');
+      oldAudio.load();
+
+      const nextAudio = new Audio();
+      nextAudio.preload = 'metadata';
+      nextAudio.crossOrigin = 'anonymous';
+      nextAudio.volume = savedVol;
+      nextAudio.muted = savedMuted;
+      this.audio = nextAudio;
+      this.setPlaybackRate(this.playbackRate);
+      this.bindInternalListeners(nextAudio);
+      for (const [type, set] of this.trackedListeners.entries()) {
+        for (const fn of set) {
+          nextAudio.addEventListener(type, fn);
+        }
+      }
+
+      if (savedSrc) {
+        nextAudio.src = savedSrc;
+        const restoreAndResume = () => {
+          if (savedTime > 0.05) {
+            const maxDur =
+              Number.isFinite(nextAudio.duration) && nextAudio.duration > 0
+                ? nextAudio.duration
+                : savedTime;
+            nextAudio.currentTime = Math.min(savedTime, maxDur);
+          }
+          if (wasPlaying) {
+            void nextAudio.play().catch(() => {});
+          }
+        };
+        if (nextAudio.readyState >= 1) {
+          restoreAndResume();
+        } else {
+          nextAudio.addEventListener('loadedmetadata', restoreAndResume, { once: true });
+        }
+      }
+
+      void oldCtx.close().catch(() => {});
+    } finally {
+      this.isDetachingGraph = false;
+    }
+  }
+
+  setHardwareAudioBypass(enabled: boolean): void {
+    if (this.hardwareAudioBypass === enabled) return;
+    this.hardwareAudioBypass = enabled;
+    if (enabled) {
+      this.detachGraphIfIdle();
+    }
+  }
+
   setVisualizerActive(active: boolean): void {
     if (this.visualizerActive === active) return;
     this.visualizerActive = active;
     if (active && !this.ctx && !this.audio.paused) {
       this.ensureGraph();
+      return;
+    }
+    if (!active && this.ctx && !this.hasActiveEq(this.lastEq) && this.hardwareAudioBypass) {
+      this.detachGraphIfIdle();
       return;
     }
     if (this.ctx) {
@@ -271,6 +421,11 @@ export class GrooveAudioEngine {
       if (useEqChain && !this.audio.paused) {
         this.ensureGraph();
       }
+      return;
+    }
+
+    if (!useEqChain && !this.visualizerActive && this.hardwareAudioBypass) {
+      this.detachGraphIfIdle();
       return;
     }
 
@@ -546,6 +701,19 @@ export class GrooveAudioEngine {
           positionMs: Math.max(0, Math.round(safePos * 1000)),
         })
         .catch(() => {});
+    }
+  }
+
+  releasePausedSession(): void {
+    if (!this.audio.paused) return;
+    this.lastSessionKey = '';
+    if ('mediaSession' in navigator && this.lastPlaybackState !== 'none') {
+      navigator.mediaSession.playbackState = 'none';
+      this.lastPlaybackState = 'none';
+    }
+    const nativePlugin = this.getNativeMediaPlugin();
+    if (nativePlugin?.clearSession) {
+      void nativePlugin.clearSession().catch(() => {});
     }
   }
 

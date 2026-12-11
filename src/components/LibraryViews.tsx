@@ -2,10 +2,12 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import {
   ArrowLeft,
   ArrowUpDown,
+  BatteryCharging,
   Camera,
   Check,
   ChevronDown,
   Clock,
+  Cpu,
   Download,
   Folder,
   FolderPlus,
@@ -71,6 +73,7 @@ import {
   ColorMode,
   FontOption,
   LibraryView,
+  PauseStandbyTimeoutMinutes,
   Playlist,
   SongFilter,
   SongsDisplayMode,
@@ -189,6 +192,12 @@ interface LibraryViewsProps {
   playbackRate: number;
   activeTrackBitrateKbps?: number;
   onChangePlaybackRate: (rate: number) => void;
+  reduceVisualEffects: boolean;
+  onToggleReduceVisualEffects: (enabled: boolean) => void;
+  hardwareAudioBypass: boolean;
+  onToggleHardwareAudioBypass: (enabled: boolean) => void;
+  pauseStandbyTimeoutMinutes: PauseStandbyTimeoutMinutes;
+  onChangePauseStandbyTimeoutMinutes: (minutes: PauseStandbyTimeoutMinutes) => void;
   onTogglePlay: () => void;
   backHandlerRef?: React.MutableRefObject<(() => boolean) | null>;
 }
@@ -262,6 +271,12 @@ export const LibraryViews: React.FC<LibraryViewsProps> = ({
   playbackRate,
   activeTrackBitrateKbps,
   onChangePlaybackRate,
+  reduceVisualEffects,
+  onToggleReduceVisualEffects,
+  hardwareAudioBypass,
+  onToggleHardwareAudioBypass,
+  pauseStandbyTimeoutMinutes,
+  onChangePauseStandbyTimeoutMinutes,
   onTogglePlay,
   backHandlerRef,
 }) => {
@@ -3476,6 +3491,138 @@ onFetchMetadata={() => onFetchTrackMetadata(trk)}
             </div>
           </div>
 
+          {/* Battery & Performance Optimizations */}
+          <div
+            className={`p-5 border space-y-4 ${
+              isPivot
+                ? 'rounded-none bg-white dark:bg-black border-zinc-200 dark:border-white/15'
+                : 'rounded-2xl bg-white dark:bg-[#111318] border-zinc-200 dark:border-white/[0.07]'
+            }`}
+          >
+            <div className="flex items-center gap-2.5">
+              <BatteryCharging className="w-5 h-5 text-[var(--accent-primary)] shrink-0" />
+              <div>
+                <h2 className="text-sm font-semibold text-zinc-900 dark:text-white">
+                  Battery &amp; Performance
+                </h2>
+                <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                  Control GPU blur, hardware DSP offload, and background standby power
+                </p>
+              </div>
+            </div>
+
+            {/* Reduce Glass Blur Effects */}
+            <div className="flex items-center justify-between gap-4 pt-2 border-t border-zinc-200/80 dark:border-white/[0.06]">
+              <div className="flex items-start gap-3 min-w-0">
+                <Sparkles className="w-4 h-4 text-[var(--accent-primary)] mt-0.5 shrink-0" />
+                <div className="min-w-0">
+                  <p className="text-sm font-medium text-zinc-900 dark:text-white">
+                    Reduce Glass Blur Effects
+                  </p>
+                  <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
+                    Replaces live backdrop blur with solid surfaces to save GPU battery during scrolling and playback.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={reduceVisualEffects}
+                onClick={() => onToggleReduceVisualEffects(!reduceVisualEffects)}
+                className={`relative w-12 h-7 rounded-full transition-colors shrink-0 ${
+                  reduceVisualEffects ? 'bg-[var(--accent-primary)]' : 'bg-zinc-300 dark:bg-white/15'
+                }`}
+                aria-label="Toggle reduce glass blur effects"
+              >
+                <span
+                  className={`block w-5 h-5 rounded-full bg-white shadow transition-transform ${
+                    reduceVisualEffects ? 'translate-x-6' : 'translate-x-1'
+                  }`}
+                />
+              </button>
+            </div>
+
+            {/* Hardware Audio Offload (Auto-Detach EQ) */}
+            <div className="flex items-center justify-between gap-4 pt-3 border-t border-zinc-200/80 dark:border-white/[0.06]">
+              <div className="flex items-start gap-3 min-w-0">
+                <Cpu className="w-4 h-4 text-[var(--accent-primary)] mt-0.5 shrink-0" />
+                <div className="min-w-0">
+                  <p className="text-sm font-medium text-zinc-900 dark:text-white">
+                    Hardware Audio Offload (Auto-Detach EQ)
+                  </p>
+                  <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
+                    Automatically bypasses WebAudio when Equalizer is Flat and Visualizer is closed so the device audio DSP can handle playback at lower power.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={hardwareAudioBypass}
+                onClick={() => onToggleHardwareAudioBypass(!hardwareAudioBypass)}
+                className={`relative w-12 h-7 rounded-full transition-colors shrink-0 ${
+                  hardwareAudioBypass ? 'bg-[var(--accent-primary)]' : 'bg-zinc-300 dark:bg-white/15'
+                }`}
+                aria-label="Toggle hardware audio offload"
+              >
+                <span
+                  className={`block w-5 h-5 rounded-full bg-white shadow transition-transform ${
+                    hardwareAudioBypass ? 'translate-x-6' : 'translate-x-1'
+                  }`}
+                />
+              </button>
+            </div>
+
+            {/* Paused Lockscreen Standby Timeout */}
+            <div className="pt-3 border-t border-zinc-200/80 dark:border-white/[0.06] space-y-2.5">
+              <div className="flex items-start gap-3 min-w-0">
+                <Clock className="w-4 h-4 text-[var(--accent-primary)] mt-0.5 shrink-0" />
+                <div className="min-w-0">
+                  <p className="text-sm font-medium text-zinc-900 dark:text-white">
+                    Paused Lockscreen Standby
+                  </p>
+                  <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
+                    Automatically release the OS lockscreen media session after playback stays paused to prevent background wakelocks.
+                  </p>
+                </div>
+              </div>
+              <div
+                role="radiogroup"
+                aria-label="Paused lockscreen standby timeout"
+                className="grid grid-cols-4 gap-2"
+              >
+                {(
+                  [
+                    { value: 0, label: 'Off' },
+                    { value: 5, label: '5 min' },
+                    { value: 15, label: '15 min' },
+                    { value: 30, label: '30 min' },
+                  ] as const
+                ).map((opt) => {
+                  const selected = pauseStandbyTimeoutMinutes === opt.value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      role="radio"
+                      aria-checked={selected}
+                      onClick={() => onChangePauseStandbyTimeoutMinutes(opt.value)}
+                      className={`min-h-[40px] px-2.5 py-2 text-xs font-semibold font-mono-nums border transition-colors ${
+                        isPivot ? 'rounded-none' : 'rounded-xl'
+                      } ${
+                        selected
+                          ? 'bg-[var(--accent-tint)] border-[var(--accent-border)] text-zinc-900 dark:text-white'
+                          : 'bg-zinc-100 dark:bg-[#0D0F14] border-zinc-200 dark:border-white/[0.06] text-zinc-700 dark:text-zinc-300 hover:border-zinc-300 dark:hover:border-white/15'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+
           {/* Artist Photos Library Controls */}
           <div
             className={`p-5 border flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${
@@ -3958,14 +4105,20 @@ onFetchMetadata={() => onFetchTrackMetadata(trk)}
           key={isPivot ? activeView : 'default'}
           style={{
             transform: isPivot ? `translate3d(${pivotSwipeX}px, 0, 0)` : undefined,
+            willChange: isPivot && (isPivotSwiping || !isRestingAtCenter) ? 'transform' : 'auto',
             transition:
               isPivotSwiping || isRestingAtCenter
                 ? 'none'
                 : `transform ${swipeDurationMs}ms cubic-bezier(0.22, 1, 0.36, 1)`,
           }}
-          className="will-change-transform"
         >
-          <div ref={pivotTapEnterRef} className="will-change-transform">
+          <div
+            ref={pivotTapEnterRef}
+            style={{
+              willChange:
+                isPivot && (Boolean(previewViewId) || isPivotSwiping) ? 'transform' : 'auto',
+            }}
+          >
             {renderTabView(activeView, false)}
           </div>
         </div>

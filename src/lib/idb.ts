@@ -1,4 +1,4 @@
-import { ArtistPhotoRecord, ArtistsDisplayMode, AutoScanInterval, ButtonColorScheme, ColorMode, EqSettings, PersistedSettings, Playlist, StorageEstimateInfo, SwipeSpeedOption, Track } from '../types/music';
+import { ArtistPhotoRecord, ArtistsDisplayMode, AutoScanInterval, ButtonColorScheme, ColorMode, EqSettings, PauseStandbyTimeoutMinutes, PersistedSettings, Playlist, StorageEstimateInfo, SwipeSpeedOption, Track } from '../types/music';
 
 const DB_NAME = 'groover_offline_db';
 const DB_VERSION = 3;
@@ -44,6 +44,9 @@ export const DEFAULT_SETTINGS: PersistedSettings = {
   scanOnStartup: true,
   scanFolderName: null,
   lastScanAt: null,
+  reduceVisualEffects: true,
+  hardwareAudioBypass: true,
+  pauseStandbyTimeoutMinutes: 5,
   eq: DEFAULT_EQ,
 };
 
@@ -288,6 +291,20 @@ export async function loadSettings(): Promise<PersistedSettings> {
       : DEFAULT_SETTINGS.shuffleRepeatPlayed;
   const artistsDisplayMode: ArtistsDisplayMode =
     stored.artistsDisplayMode === 'grid' ? 'grid' : 'list';
+  const reduceVisualEffects =
+    typeof stored.reduceVisualEffects === 'boolean'
+      ? stored.reduceVisualEffects
+      : DEFAULT_SETTINGS.reduceVisualEffects;
+  const hardwareAudioBypass =
+    typeof stored.hardwareAudioBypass === 'boolean'
+      ? stored.hardwareAudioBypass
+      : DEFAULT_SETTINGS.hardwareAudioBypass;
+  const validStandbyTimeouts: PauseStandbyTimeoutMinutes[] = [0, 5, 15, 30];
+  const pauseStandbyTimeoutMinutes = validStandbyTimeouts.includes(
+    stored.pauseStandbyTimeoutMinutes
+  )
+    ? stored.pauseStandbyTimeoutMinutes
+    : DEFAULT_SETTINGS.pauseStandbyTimeoutMinutes;
   return {
     ...DEFAULT_SETTINGS,
     ...stored,
@@ -300,6 +317,9 @@ export async function loadSettings(): Promise<PersistedSettings> {
     scanOnStartup,
     scanFolderName,
     lastScanAt,
+    reduceVisualEffects,
+    hardwareAudioBypass,
+    pauseStandbyTimeoutMinutes,
     playbackRate:
       typeof stored.playbackRate === 'number' && Number.isFinite(stored.playbackRate)
         ? Math.min(2, Math.max(0.5, stored.playbackRate))
