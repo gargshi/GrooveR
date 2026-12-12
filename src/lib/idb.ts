@@ -47,6 +47,8 @@ export const DEFAULT_SETTINGS: PersistedSettings = {
   reduceVisualEffects: true,
   hardwareAudioBypass: true,
   pauseStandbyTimeoutMinutes: 5,
+  backgroundPlaybackWakeLock: true,
+  preloadNextTrack: true,
   eq: DEFAULT_EQ,
 };
 
@@ -305,6 +307,14 @@ export async function loadSettings(): Promise<PersistedSettings> {
   )
     ? stored.pauseStandbyTimeoutMinutes
     : DEFAULT_SETTINGS.pauseStandbyTimeoutMinutes;
+  const backgroundPlaybackWakeLock =
+    typeof stored.backgroundPlaybackWakeLock === 'boolean'
+      ? stored.backgroundPlaybackWakeLock
+      : DEFAULT_SETTINGS.backgroundPlaybackWakeLock;
+  const preloadNextTrack =
+    typeof stored.preloadNextTrack === 'boolean'
+      ? stored.preloadNextTrack
+      : DEFAULT_SETTINGS.preloadNextTrack;
   return {
     ...DEFAULT_SETTINGS,
     ...stored,
@@ -320,6 +330,8 @@ export async function loadSettings(): Promise<PersistedSettings> {
     reduceVisualEffects,
     hardwareAudioBypass,
     pauseStandbyTimeoutMinutes,
+    backgroundPlaybackWakeLock,
+    preloadNextTrack,
     playbackRate:
       typeof stored.playbackRate === 'number' && Number.isFinite(stored.playbackRate)
         ? Math.min(2, Math.max(0.5, stored.playbackRate))

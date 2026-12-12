@@ -5,6 +5,7 @@ import {
   Clock,
   Cpu,
   Gauge,
+  Info,
   Layers,
   LayoutGrid,
   List,
@@ -16,6 +17,7 @@ import {
   Palette,
   RefreshCw,
   RotateCcw,
+  ShieldCheck,
   Shuffle,
   SlidersHorizontal,
   Smartphone,
@@ -24,6 +26,7 @@ import {
   Sun,
   Type,
   X,
+  Zap,
 } from 'lucide-react';
 import {
   BUTTON_COLOR_PRESETS,
@@ -79,6 +82,10 @@ interface SettingsModalProps {
   onToggleHardwareAudioBypass: (enabled: boolean) => void;
   pauseStandbyTimeoutMinutes: PauseStandbyTimeoutMinutes;
   onChangePauseStandbyTimeoutMinutes: (minutes: PauseStandbyTimeoutMinutes) => void;
+  backgroundPlaybackWakeLock: boolean;
+  onToggleBackgroundPlaybackWakeLock: (enabled: boolean) => void;
+  preloadNextTrack: boolean;
+  onTogglePreloadNextTrack: (enabled: boolean) => void;
   onFetchMissingArtistPhotos: () => void;
   onReverifyArtistPhotos: () => void;
   onCancelFetchArtistPhotos: () => void;
@@ -122,6 +129,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onToggleHardwareAudioBypass,
   pauseStandbyTimeoutMinutes,
   onChangePauseStandbyTimeoutMinutes,
+  backgroundPlaybackWakeLock,
+  onToggleBackgroundPlaybackWakeLock,
+  preloadNextTrack,
+  onTogglePreloadNextTrack,
   onFetchMissingArtistPhotos,
   onReverifyArtistPhotos,
   onCancelFetchArtistPhotos,
@@ -744,29 +755,29 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
           <div className="flex items-center justify-between gap-3 pt-2 border-t border-zinc-200/80 dark:border-white/[0.06]">
             <div className="flex items-start gap-2.5 min-w-0">
-              <Sparkles className="w-4 h-4 text-[var(--accent-primary)] mt-0.5 shrink-0" />
+              <ShieldCheck className="w-4 h-4 text-[var(--accent-primary)] mt-0.5 shrink-0" />
               <div className="min-w-0">
                 <p className="text-xs font-semibold text-zinc-900 dark:text-white">
-                  Reduce Glass Blur Effects
+                  Keep Playback Awake While Locked
                 </p>
-                <p className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-0.5">
-                  Replaces backdrop blur with solid surfaces to reduce GPU draw power
+                <p className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-0.5 leading-relaxed">
+                  Prevents Android from stopping music after 1–2 songs while locked and keeps headphone buttons working. Stops immediately when paused for zero standby drain.
                 </p>
               </div>
             </div>
             <button
               type="button"
               role="switch"
-              aria-checked={reduceVisualEffects}
-              onClick={() => onToggleReduceVisualEffects(!reduceVisualEffects)}
+              aria-checked={backgroundPlaybackWakeLock}
+              onClick={() => onToggleBackgroundPlaybackWakeLock(!backgroundPlaybackWakeLock)}
               className={`relative w-12 h-7 rounded-full transition-colors shrink-0 ${
-                reduceVisualEffects ? 'bg-[var(--accent-primary)]' : 'bg-zinc-300 dark:bg-white/15'
+                backgroundPlaybackWakeLock ? 'bg-[var(--accent-primary)]' : 'bg-zinc-300 dark:bg-white/15'
               }`}
-              aria-label="Toggle reduce glass blur effects"
+              aria-label="Toggle keep playback awake while locked"
             >
               <span
                 className={`block w-5 h-5 rounded-full bg-white shadow transition-transform ${
-                  reduceVisualEffects ? 'translate-x-6' : 'translate-x-1'
+                  backgroundPlaybackWakeLock ? 'translate-x-6' : 'translate-x-1'
                 }`}
               />
             </button>
@@ -774,38 +785,45 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
           <div className="flex items-center justify-between gap-3 pt-2 border-t border-zinc-200/80 dark:border-white/[0.06]">
             <div className="flex items-start gap-2.5 min-w-0">
-              <Cpu className="w-4 h-4 text-[var(--accent-primary)] mt-0.5 shrink-0" />
+              <Zap className="w-4 h-4 text-[var(--accent-primary)] mt-0.5 shrink-0" />
               <div className="min-w-0">
                 <p className="text-xs font-semibold text-zinc-900 dark:text-white">
-                  Hardware Audio Offload
+                  Seamless Next-Song Preload
                 </p>
-                <p className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-0.5">
-                  Auto-detach EQ graph when Flat &amp; Visualizer is closed
+                <p className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-0.5 leading-relaxed">
+                  Prepares the next song in advance so tracks change instantly with the screen off, avoiding Android background pauses.
                 </p>
               </div>
             </div>
             <button
               type="button"
               role="switch"
-              aria-checked={hardwareAudioBypass}
-              onClick={() => onToggleHardwareAudioBypass(!hardwareAudioBypass)}
+              aria-checked={preloadNextTrack}
+              onClick={() => onTogglePreloadNextTrack(!preloadNextTrack)}
               className={`relative w-12 h-7 rounded-full transition-colors shrink-0 ${
-                hardwareAudioBypass ? 'bg-[var(--accent-primary)]' : 'bg-zinc-300 dark:bg-white/15'
+                preloadNextTrack ? 'bg-[var(--accent-primary)]' : 'bg-zinc-300 dark:bg-white/15'
               }`}
-              aria-label="Toggle hardware audio offload"
+              aria-label="Toggle seamless next-song preload"
             >
               <span
                 className={`block w-5 h-5 rounded-full bg-white shadow transition-transform ${
-                  hardwareAudioBypass ? 'translate-x-6' : 'translate-x-1'
+                  preloadNextTrack ? 'translate-x-6' : 'translate-x-1'
                 }`}
               />
             </button>
           </div>
 
           <div className="pt-2 border-t border-zinc-200/80 dark:border-white/[0.06] space-y-2">
-            <div className="flex items-center gap-2 text-xs font-semibold text-zinc-900 dark:text-white">
-              <Clock className="w-3.5 h-3.5 text-[var(--accent-primary)] shrink-0" />
-              <span>Paused Lockscreen Standby</span>
+            <div className="flex items-start gap-2.5 min-w-0">
+              <Clock className="w-3.5 h-3.5 text-[var(--accent-primary)] mt-0.5 shrink-0" />
+              <div className="min-w-0">
+                <p className="text-xs font-semibold text-zinc-900 dark:text-white">
+                  Paused Lockscreen Standby
+                </p>
+                <p className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-0.5 leading-relaxed">
+                  Clears the lockscreen card after staying paused to save standby battery. Once cleared, headphone Play won&apos;t resume until you reopen GrooveR—use 15m/30m or Off for longer breaks.
+                </p>
+              </div>
             </div>
             <div
               role="radiogroup"
@@ -839,6 +857,73 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 );
               })}
             </div>
+          </div>
+
+          <div className="flex items-center justify-between gap-3 pt-2 border-t border-zinc-200/80 dark:border-white/[0.06]">
+            <div className="flex items-start gap-2.5 min-w-0">
+              <Cpu className="w-4 h-4 text-[var(--accent-primary)] mt-0.5 shrink-0" />
+              <div className="min-w-0">
+                <p className="text-xs font-semibold text-zinc-900 dark:text-white">
+                  Hardware Audio Offload
+                </p>
+                <p className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-0.5 leading-relaxed">
+                  Uses your phone&apos;s low-power audio chip whenever Equalizer is Flat and Visualizer is closed—no sound quality loss.
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={hardwareAudioBypass}
+              onClick={() => onToggleHardwareAudioBypass(!hardwareAudioBypass)}
+              className={`relative w-12 h-7 rounded-full transition-colors shrink-0 ${
+                hardwareAudioBypass ? 'bg-[var(--accent-primary)]' : 'bg-zinc-300 dark:bg-white/15'
+              }`}
+              aria-label="Toggle hardware audio offload"
+            >
+              <span
+                className={`block w-5 h-5 rounded-full bg-white shadow transition-transform ${
+                  hardwareAudioBypass ? 'translate-x-6' : 'translate-x-1'
+                }`}
+              />
+            </button>
+          </div>
+
+          <div className="flex items-center justify-between gap-3 pt-2 border-t border-zinc-200/80 dark:border-white/[0.06]">
+            <div className="flex items-start gap-2.5 min-w-0">
+              <Sparkles className="w-4 h-4 text-[var(--accent-primary)] mt-0.5 shrink-0" />
+              <div className="min-w-0">
+                <p className="text-xs font-semibold text-zinc-900 dark:text-white">
+                  Reduce Glass Blur Effects
+                </p>
+                <p className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-0.5 leading-relaxed">
+                  Replaces live frosted-glass blur with solid panels to save graphics battery while scrolling.
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={reduceVisualEffects}
+              onClick={() => onToggleReduceVisualEffects(!reduceVisualEffects)}
+              className={`relative w-12 h-7 rounded-full transition-colors shrink-0 ${
+                reduceVisualEffects ? 'bg-[var(--accent-primary)]' : 'bg-zinc-300 dark:bg-white/15'
+              }`}
+              aria-label="Toggle reduce glass blur effects"
+            >
+              <span
+                className={`block w-5 h-5 rounded-full bg-white shadow transition-transform ${
+                  reduceVisualEffects ? 'translate-x-6' : 'translate-x-1'
+                }`}
+              />
+            </button>
+          </div>
+
+          <div className="p-2.5 rounded-lg bg-white dark:bg-[#12151C] border border-zinc-200 dark:border-white/[0.06] flex items-start gap-2">
+            <Info className="w-3.5 h-3.5 text-[var(--accent-primary)] mt-0.5 shrink-0" />
+            <p className="text-[11px] text-zinc-600 dark:text-zinc-300 leading-relaxed">
+              <strong className="font-semibold text-zinc-900 dark:text-white">Still stopping while locked?</strong> In phone Settings → Apps → GrooveR → Battery usage, choose <strong className="font-semibold text-zinc-900 dark:text-white">Unrestricted / Allow background activity</strong>.
+            </p>
           </div>
         </div>
 

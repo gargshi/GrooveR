@@ -158,6 +158,8 @@ export default function App() {
   const shuffleHistoryIdsRef = useRef<string[]>([]);
   const shuffleHistoryPosRef = useRef<number>(-1);
   const shufflePlayedIdsRef = useRef<Set<string>>(new Set());
+  const pendingNextShuffleIdRef = useRef<string | null>(null);
+  const playRequestTokenRef = useRef<number>(0);
 
   // Overlays & Modals
   const [isNowPlayingOpen, setIsNowPlayingOpen] = useState(false);
@@ -288,6 +290,7 @@ export default function App() {
         applyButtonColorScheme(loadedSettings.buttonColorScheme, loadedSettings.colorMode);
         applyReduceVisualEffects(loadedSettings.reduceVisualEffects);
         engine.setHardwareAudioBypass(loadedSettings.hardwareAudioBypass);
+        engine.setKeepPlaybackWakeLock(loadedSettings.backgroundPlaybackWakeLock);
         engine.setVolume(loadedSettings.volume, loadedSettings.isMuted);
         engine.setPlaybackRate(loadedSettings.playbackRate);
         engine.applyEq(loadedSettings.eq);
@@ -370,6 +373,10 @@ export default function App() {
   useEffect(() => {
     engine.setHardwareAudioBypass(settings.hardwareAudioBypass);
   }, [engine, settings.hardwareAudioBypass]);
+
+  useEffect(() => {
+    engine.setKeepPlaybackWakeLock(settings.backgroundPlaybackWakeLock);
+  }, [engine, settings.backgroundPlaybackWakeLock]);
 
   // Auto-hide scrollbars after 5 seconds of inactivity; reveal immediately on any action
   useEffect(() => {
@@ -573,6 +580,117 @@ export default function App() {
     [engine]
   );
 
+  const resolveUpcomingTrackId = useCallback((): string | null => {
+    if (queueIds.length === 0 || currentQueueIndex < 0) return null;
+    if (settings.repeat === 'one') return null;
+
+    if (settings.shuffle && queueIds.length > 1) {
+      for (let p = shuffleHistoryPosRef.current + 1; p < shuffleHistoryIdsRef.current.length; p++) {
+        const candidateId = shuffleHistoryIdsRef.current[p];
+        if (queueIds.includes(candidateId)) {
+          return candidateId;
+        }
+      }
+
+      const activeId =
+        currentQueueIndex >= 0 && currentQueueIndex < queueIds.length
+          ? queueIds[currentQueueIndex]
+          : undefined;
+
+      if (pendingNextShuffleIdRef.current) {
+        const existingIdx = queueIds.indexOf(pendingNextShuffleIdRef.current);
+        if (
+          existingIdx >= 0 &&
+          existingIdx !== currentQueueIndex &&
+          (settings.shuffleRepeatPlayed || !shufflePlayedIdsRef.current.has(pendingNextShuffleIdRef.current))
+        ) {
+          return pendingNextShuffleIdRef.current;
+        }
+        pendingNextShuffleIdRef.current = null;
+      }
+
+      let candidateIndices: number[] = [];
+      if (settings.shuffleRepeatPlayed) {
+        for (let i = 0; i < queueIds.length; i++) {
+          if (i !== currentQueueIndex) candidateIndices.push(i);
+        }
+      } else {
+        for (let i = 0; i < queueIds.length; i++) {
+          if (i !== currentQueueIndex && !shufflePlayedIdsRef.current.has(queueIds[i])) {
+            candidateIndices.push(i);
+          }
+        }
+        if (candidateIndices.length === 0 && settings.repeat === 'all') {
+          for (let i = 0; i < queueIds.length; i++) {
+            if (i !== currentQueueIndex && queueIds[i] !== activeId) {
+              candidateIndices.push(i);
+            }
+          }
+        }
+      }
+
+      if (candidateIndices.length === 0) return null;
+      const pickedId = queueIds[candidateIndices[Math.floor(Math.random() * candidateIndices.length)]];
+      pendingNextShuffleIdRef.current = pickedId;
+      return pickedId;
+    }
+
+    const nextIdx = currentQueueIndex + 1;
+    if (nextIdx < queueIds.length) {
+      return queueIds[nextIdx];
+    }
+    if (settings.repeat === 'all' && queueIds.length > 0) {
+      return queueIds[0];
+    }
+    return null;
+  }, [
+    queueIds,
+    currentQueueIndex,
+    settings.repeat,
+    settings.shuffle,
+    settings.shuffleRepeatPlayed,
+  ]);
+
+  // Preload next track blob while playing so lockscreen track transitions run synchronously with zero dead air
+  useEffect(() => {
+    if (!settings.preloadNextTrack) {
+      engine.clearPreloadedNext();
+      return;
+    }
+    if (!isPlaying || !currentTrack) return;
+
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      if (cancelled) return;
+      const upcomingId = resolveUpcomingTrackId();
+      if (!upcomingId || upcomingId === currentTrack.id) {
+        engine.clearPreloadedNext();
+        return;
+      }
+      engine.clearPreloadedNext(upcomingId);
+      if (engine.hasPreloadedTrack(upcomingId)) return;
+
+      void getTrackAudioBlob(upcomingId)
+        .then((blob) => {
+          if (!cancelled && blob && settings.preloadNextTrack) {
+            engine.preloadNextBlob(upcomingId, blob);
+          }
+        })
+        .catch(() => {});
+    }, 1500);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [
+    engine,
+    isPlaying,
+    currentTrack,
+    settings.preloadNextTrack,
+    resolveUpcomingTrackId,
+  ]);
+
   const playQueueAtIndex = useCallback(
     async (
       idx: number,
@@ -585,10 +703,19 @@ export default function App() {
       const trk = trackMap.get(trackId);
       if (!trk) return;
 
-      const blob = await getTrackAudioBlob(trackId);
-      if (!blob) {
-        showToast('Audio file missing from offline vault');
-        return;
+      const reqToken = ++playRequestTokenRef.current;
+      pendingNextShuffleIdRef.current = null;
+
+      // Attempt synchronous handoff from preloaded next-track blob URL first (avoids Android WebView background play blocks)
+      const preloadedPlayPromise = engine.playPreloadedIfAvailable(trackId, true);
+      let loadedBlob: Blob | null = null;
+      if (!preloadedPlayPromise) {
+        loadedBlob = await getTrackAudioBlob(trackId);
+        if (playRequestTokenRef.current !== reqToken) return;
+        if (!loadedBlob) {
+          showToast('Audio file missing from offline vault');
+          return;
+        }
       }
 
       if (customQueue || historyMode === 'reset') {
@@ -614,10 +741,28 @@ export default function App() {
       setDuration(trk.duration);
 
       try {
-        await engine.loadBlob(blob, true);
         engine.applyEq(settings.eq);
         engine.setVolume(settings.volume, settings.isMuted);
         engine.setPlaybackRate(settings.playbackRate);
+
+        try {
+          if (preloadedPlayPromise) {
+            await preloadedPlayPromise;
+          } else if (loadedBlob) {
+            await engine.loadBlob(loadedBlob, true);
+          }
+        } catch (firstErr) {
+          if (playRequestTokenRef.current !== reqToken) return;
+          await new Promise((r) => window.setTimeout(r, 160));
+          if (playRequestTokenRef.current !== reqToken) return;
+          try {
+            await engine.play();
+          } catch {
+            throw firstErr;
+          }
+        }
+
+        if (playRequestTokenRef.current !== reqToken) return;
         setIsPlaying(true);
 
         const updated: Track = {
@@ -629,7 +774,9 @@ export default function App() {
         void updateTrackRecord(updated);
         updateSettings((prev) => ({ ...prev, lastTrackId: trk.id }));
       } catch {
-        setIsPlaying(false);
+        if (playRequestTokenRef.current === reqToken) {
+          setIsPlaying(false);
+        }
       }
     },
     [queueIds, trackMap, engine, settings.eq, settings.volume, settings.isMuted, settings.playbackRate, showToast, updateSettings]
@@ -637,6 +784,7 @@ export default function App() {
 
   const handleToggleShuffle = useCallback(() => {
     const nextShuffle = !settings.shuffle;
+    pendingNextShuffleIdRef.current = null;
     if (nextShuffle) {
       const seedId =
         currentQueueIndex >= 0 && currentQueueIndex < queueIds.length
@@ -677,6 +825,28 @@ export default function App() {
           : undefined;
       if (activeId) {
         shufflePlayedIdsRef.current.add(activeId);
+      }
+
+      const plannedId = pendingNextShuffleIdRef.current;
+      pendingNextShuffleIdRef.current = null;
+      if (plannedId) {
+        const plannedIdx = queueIds.indexOf(plannedId);
+        if (
+          plannedIdx >= 0 &&
+          plannedIdx !== currentQueueIndex &&
+          (settings.shuffleRepeatPlayed || !shufflePlayedIdsRef.current.has(plannedId))
+        ) {
+          shufflePlayedIdsRef.current.add(plannedId);
+          const prefix = shuffleHistoryIdsRef.current.slice(
+            0,
+            Math.max(0, shuffleHistoryPosRef.current + 1)
+          );
+          prefix.push(plannedId);
+          shuffleHistoryIdsRef.current = prefix;
+          shuffleHistoryPosRef.current = prefix.length - 1;
+          void playQueueAtIndex(plannedIdx, undefined, 'preserve');
+          return;
+        }
       }
 
       let candidateIndices: number[] = [];
@@ -935,10 +1105,10 @@ export default function App() {
     settings.pauseStandbyTimeoutMinutes,
   ]);
 
-  // Sync playback rate changes immediately to lockscreen & status bar widget
+  // Sync playback rate & wake-lock setting changes immediately to lockscreen & status bar widget
   useEffect(() => {
     syncMediaPosition();
-  }, [settings.playbackRate, syncMediaPosition]);
+  }, [settings.playbackRate, settings.backgroundPlaybackWakeLock, syncMediaPosition]);
 
   // Listen for native Android LockscreenMediaPlugin button actions
   useEffect(() => {
@@ -2357,6 +2527,16 @@ export default function App() {
               onChangePauseStandbyTimeoutMinutes={(minutes: PauseStandbyTimeoutMinutes) =>
                 updateSettings((prev) => ({ ...prev, pauseStandbyTimeoutMinutes: minutes }))
               }
+              backgroundPlaybackWakeLock={settings.backgroundPlaybackWakeLock}
+              onToggleBackgroundPlaybackWakeLock={(enabled: boolean) => {
+                engine.setKeepPlaybackWakeLock(enabled);
+                updateSettings((prev) => ({ ...prev, backgroundPlaybackWakeLock: enabled }));
+              }}
+              preloadNextTrack={settings.preloadNextTrack}
+              onTogglePreloadNextTrack={(enabled: boolean) => {
+                if (!enabled) engine.clearPreloadedNext();
+                updateSettings((prev) => ({ ...prev, preloadNextTrack: enabled }));
+              }}
               onTogglePlay={() => void handleTogglePlay()}
               backHandlerRef={libraryBackHandlerRef}
             />
@@ -2570,6 +2750,16 @@ export default function App() {
         onChangePauseStandbyTimeoutMinutes={(minutes: PauseStandbyTimeoutMinutes) =>
           updateSettings((prev) => ({ ...prev, pauseStandbyTimeoutMinutes: minutes }))
         }
+        backgroundPlaybackWakeLock={settings.backgroundPlaybackWakeLock}
+        onToggleBackgroundPlaybackWakeLock={(enabled: boolean) => {
+          engine.setKeepPlaybackWakeLock(enabled);
+          updateSettings((prev) => ({ ...prev, backgroundPlaybackWakeLock: enabled }));
+        }}
+        preloadNextTrack={settings.preloadNextTrack}
+        onTogglePreloadNextTrack={(enabled: boolean) => {
+          if (!enabled) engine.clearPreloadedNext();
+          updateSettings((prev) => ({ ...prev, preloadNextTrack: enabled }));
+        }}
         onFetchMissingArtistPhotos={() => void handleFetchAllArtistPhotos(allArtists, false)}
         onReverifyArtistPhotos={() => void handleFetchAllArtistPhotos(allArtists, true)}
         onCancelFetchArtistPhotos={handleCancelFetchArtistPhotos}

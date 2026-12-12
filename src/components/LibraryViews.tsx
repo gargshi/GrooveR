@@ -198,6 +198,10 @@ interface LibraryViewsProps {
   onToggleHardwareAudioBypass: (enabled: boolean) => void;
   pauseStandbyTimeoutMinutes: PauseStandbyTimeoutMinutes;
   onChangePauseStandbyTimeoutMinutes: (minutes: PauseStandbyTimeoutMinutes) => void;
+  backgroundPlaybackWakeLock: boolean;
+  onToggleBackgroundPlaybackWakeLock: (enabled: boolean) => void;
+  preloadNextTrack: boolean;
+  onTogglePreloadNextTrack: (enabled: boolean) => void;
   onTogglePlay: () => void;
   backHandlerRef?: React.MutableRefObject<(() => boolean) | null>;
 }
@@ -277,6 +281,10 @@ export const LibraryViews: React.FC<LibraryViewsProps> = ({
   onToggleHardwareAudioBypass,
   pauseStandbyTimeoutMinutes,
   onChangePauseStandbyTimeoutMinutes,
+  backgroundPlaybackWakeLock,
+  onToggleBackgroundPlaybackWakeLock,
+  preloadNextTrack,
+  onTogglePreloadNextTrack,
   onTogglePlay,
   backHandlerRef,
 }) => {
@@ -3506,68 +3514,68 @@ onFetchMetadata={() => onFetchTrackMetadata(trk)}
                   Battery &amp; Performance
                 </h2>
                 <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                  Control GPU blur, hardware DSP offload, and background standby power
+                  Balance uninterrupted locked-screen listening, headphone controls, and all-day battery life
                 </p>
               </div>
             </div>
 
-            {/* Reduce Glass Blur Effects */}
+            {/* Keep Playback Awake While Locked */}
             <div className="flex items-center justify-between gap-4 pt-2 border-t border-zinc-200/80 dark:border-white/[0.06]">
               <div className="flex items-start gap-3 min-w-0">
-                <Sparkles className="w-4 h-4 text-[var(--accent-primary)] mt-0.5 shrink-0" />
+                <ShieldCheck className="w-4 h-4 text-[var(--accent-primary)] mt-0.5 shrink-0" />
                 <div className="min-w-0">
                   <p className="text-sm font-medium text-zinc-900 dark:text-white">
-                    Reduce Glass Blur Effects
+                    Keep Playback Awake While Locked
                   </p>
-                  <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
-                    Replaces live backdrop blur with solid surfaces to save GPU battery during scrolling and playback.
+                  <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5 leading-relaxed">
+                    Keeps your phone&apos;s audio system awake only while music is actively playing, so songs don&apos;t stop after 1–2 tracks and headphone buttons keep working with the screen off. Turns off immediately when you pause, using zero extra standby battery.
                   </p>
                 </div>
               </div>
               <button
                 type="button"
                 role="switch"
-                aria-checked={reduceVisualEffects}
-                onClick={() => onToggleReduceVisualEffects(!reduceVisualEffects)}
+                aria-checked={backgroundPlaybackWakeLock}
+                onClick={() => onToggleBackgroundPlaybackWakeLock(!backgroundPlaybackWakeLock)}
                 className={`relative w-12 h-7 rounded-full transition-colors shrink-0 ${
-                  reduceVisualEffects ? 'bg-[var(--accent-primary)]' : 'bg-zinc-300 dark:bg-white/15'
+                  backgroundPlaybackWakeLock ? 'bg-[var(--accent-primary)]' : 'bg-zinc-300 dark:bg-white/15'
                 }`}
-                aria-label="Toggle reduce glass blur effects"
+                aria-label="Toggle keep playback awake while locked"
               >
                 <span
                   className={`block w-5 h-5 rounded-full bg-white shadow transition-transform ${
-                    reduceVisualEffects ? 'translate-x-6' : 'translate-x-1'
+                    backgroundPlaybackWakeLock ? 'translate-x-6' : 'translate-x-1'
                   }`}
                 />
               </button>
             </div>
 
-            {/* Hardware Audio Offload (Auto-Detach EQ) */}
+            {/* Seamless Next-Song Preload */}
             <div className="flex items-center justify-between gap-4 pt-3 border-t border-zinc-200/80 dark:border-white/[0.06]">
               <div className="flex items-start gap-3 min-w-0">
-                <Cpu className="w-4 h-4 text-[var(--accent-primary)] mt-0.5 shrink-0" />
+                <Zap className="w-4 h-4 text-[var(--accent-primary)] mt-0.5 shrink-0" />
                 <div className="min-w-0">
                   <p className="text-sm font-medium text-zinc-900 dark:text-white">
-                    Hardware Audio Offload (Auto-Detach EQ)
+                    Seamless Next-Song Preload
                   </p>
-                  <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
-                    Automatically bypasses WebAudio when Equalizer is Flat and Visualizer is closed so the device audio DSP can handle playback at lower power.
+                  <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5 leading-relaxed">
+                    Gets only the very next song ready ahead of time so tracks switch instantly with the screen locked. Prevents the brief silent pause where Android may stop background playback.
                   </p>
                 </div>
               </div>
               <button
                 type="button"
                 role="switch"
-                aria-checked={hardwareAudioBypass}
-                onClick={() => onToggleHardwareAudioBypass(!hardwareAudioBypass)}
+                aria-checked={preloadNextTrack}
+                onClick={() => onTogglePreloadNextTrack(!preloadNextTrack)}
                 className={`relative w-12 h-7 rounded-full transition-colors shrink-0 ${
-                  hardwareAudioBypass ? 'bg-[var(--accent-primary)]' : 'bg-zinc-300 dark:bg-white/15'
+                  preloadNextTrack ? 'bg-[var(--accent-primary)]' : 'bg-zinc-300 dark:bg-white/15'
                 }`}
-                aria-label="Toggle hardware audio offload"
+                aria-label="Toggle seamless next-song preload"
               >
                 <span
                   className={`block w-5 h-5 rounded-full bg-white shadow transition-transform ${
-                    hardwareAudioBypass ? 'translate-x-6' : 'translate-x-1'
+                    preloadNextTrack ? 'translate-x-6' : 'translate-x-1'
                   }`}
                 />
               </button>
@@ -3581,8 +3589,8 @@ onFetchMetadata={() => onFetchTrackMetadata(trk)}
                   <p className="text-sm font-medium text-zinc-900 dark:text-white">
                     Paused Lockscreen Standby
                   </p>
-                  <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5">
-                    Automatically release the OS lockscreen media session after playback stays paused to prevent background wakelocks.
+                  <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5 leading-relaxed">
+                    Automatically clears the lockscreen player after music stays paused for this long so your phone can fully sleep. <strong className="font-semibold text-zinc-700 dark:text-zinc-200">Headphone tip:</strong> once cleared, pressing your headphone Play button won&apos;t resume until you reopen GrooveR—pick 15 or 30 min (or Off) if you often take longer breaks on headphones.
                   </p>
                 </div>
               </div>
@@ -3620,6 +3628,80 @@ onFetchMetadata={() => onFetchTrackMetadata(trk)}
                   );
                 })}
               </div>
+            </div>
+
+            {/* Hardware Audio Offload (Auto-Detach EQ) */}
+            <div className="flex items-center justify-between gap-4 pt-3 border-t border-zinc-200/80 dark:border-white/[0.06]">
+              <div className="flex items-start gap-3 min-w-0">
+                <Cpu className="w-4 h-4 text-[var(--accent-primary)] mt-0.5 shrink-0" />
+                <div className="min-w-0">
+                  <p className="text-sm font-medium text-zinc-900 dark:text-white">
+                    Hardware Audio Offload (Auto-Detach EQ)
+                  </p>
+                  <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5 leading-relaxed">
+                    Lets your phone&apos;s built-in audio chip play music directly at lower power whenever the Equalizer is Flat and Visualizer is closed—no change to sound quality.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={hardwareAudioBypass}
+                onClick={() => onToggleHardwareAudioBypass(!hardwareAudioBypass)}
+                className={`relative w-12 h-7 rounded-full transition-colors shrink-0 ${
+                  hardwareAudioBypass ? 'bg-[var(--accent-primary)]' : 'bg-zinc-300 dark:bg-white/15'
+                }`}
+                aria-label="Toggle hardware audio offload"
+              >
+                <span
+                  className={`block w-5 h-5 rounded-full bg-white shadow transition-transform ${
+                    hardwareAudioBypass ? 'translate-x-6' : 'translate-x-1'
+                  }`}
+                />
+              </button>
+            </div>
+
+            {/* Reduce Glass Blur Effects */}
+            <div className="flex items-center justify-between gap-4 pt-3 border-t border-zinc-200/80 dark:border-white/[0.06]">
+              <div className="flex items-start gap-3 min-w-0">
+                <Sparkles className="w-4 h-4 text-[var(--accent-primary)] mt-0.5 shrink-0" />
+                <div className="min-w-0">
+                  <p className="text-sm font-medium text-zinc-900 dark:text-white">
+                    Reduce Glass Blur Effects
+                  </p>
+                  <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-0.5 leading-relaxed">
+                    Uses crisp solid panels instead of live frosted-glass blur so browsing your library uses less graphics battery. Does not affect audio.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={reduceVisualEffects}
+                onClick={() => onToggleReduceVisualEffects(!reduceVisualEffects)}
+                className={`relative w-12 h-7 rounded-full transition-colors shrink-0 ${
+                  reduceVisualEffects ? 'bg-[var(--accent-primary)]' : 'bg-zinc-300 dark:bg-white/15'
+                }`}
+                aria-label="Toggle reduce glass blur effects"
+              >
+                <span
+                  className={`block w-5 h-5 rounded-full bg-white shadow transition-transform ${
+                    reduceVisualEffects ? 'translate-x-6' : 'translate-x-1'
+                  }`}
+                />
+              </button>
+            </div>
+
+            {/* Phone OS Battery Tip */}
+            <div
+              className={`p-3.5 bg-zinc-100 dark:bg-[#0D0F14] border border-zinc-200/80 dark:border-white/[0.06] flex items-start gap-2.5 ${
+                isPivot ? 'rounded-none' : 'rounded-xl'
+              }`}
+            >
+              <Info className="w-4 h-4 text-[var(--accent-primary)] mt-0.5 shrink-0" />
+              <p className="text-xs text-zinc-600 dark:text-zinc-300 leading-relaxed">
+                <strong className="font-semibold text-zinc-900 dark:text-white">Phone stopping music after a few minutes locked?</strong> Some phones aggressively close background apps by default. Open your phone&apos;s <strong className="font-semibold text-zinc-900 dark:text-white">Settings → Apps → GrooveR → Battery usage</strong> and pick <strong className="font-semibold text-zinc-900 dark:text-white">Unrestricted / Allow background activity</strong>.
+              </p>
             </div>
           </div>
 

@@ -142,6 +142,8 @@ export interface PersistedSettings {
   reduceVisualEffects: boolean;
   hardwareAudioBypass: boolean;
   pauseStandbyTimeoutMinutes: PauseStandbyTimeoutMinutes;
+  backgroundPlaybackWakeLock: boolean;
+  preloadNextTrack: boolean;
   eq: EqSettings;
   lastTrackId?: string;
 }

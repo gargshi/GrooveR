@@ -23,9 +23,11 @@ export class GrooveAudioEngine {
   private isEqChainConnected = false;
   private visualizerActive = false;
   private hardwareAudioBypass = true;
+  private keepPlaybackWakeLock = true;
   private isDetachingGraph = false;
   private suspendTimer: number | null = null;
   private binScratch: number[] = [];
+  private preloadedNext: { trackId: string; url: string } | null = null;
   private trackedListeners = new Map<string, Set<EventListener>>();
 
   private lastSyncedTrack: Track | null = null;
@@ -354,6 +356,53 @@ export class GrooveAudioEngine {
     }
   }
 
+  setKeepPlaybackWakeLock(enabled: boolean): void {
+    this.keepPlaybackWakeLock = enabled;
+  }
+
+  hasPreloadedTrack(trackId: string): boolean {
+    return this.preloadedNext?.trackId === trackId;
+  }
+
+  preloadNextBlob(trackId: string, blob: Blob): void {
+    if (this.preloadedNext?.trackId === trackId) return;
+    if (this.preloadedNext) {
+      URL.revokeObjectURL(this.preloadedNext.url);
+    }
+    this.preloadedNext = {
+      trackId,
+      url: URL.createObjectURL(blob),
+    };
+  }
+
+  clearPreloadedNext(exceptTrackId?: string): void {
+    if (!this.preloadedNext) return;
+    if (exceptTrackId && this.preloadedNext.trackId === exceptTrackId) return;
+    URL.revokeObjectURL(this.preloadedNext.url);
+    this.preloadedNext = null;
+  }
+
+  playPreloadedIfAvailable(trackId: string, autoPlay: boolean): Promise<void> | null {
+    if (!this.preloadedNext || this.preloadedNext.trackId !== trackId) {
+      return null;
+    }
+    const nextUrl = this.preloadedNext.url;
+    this.preloadedNext = null;
+
+    if (this.currentUrl && this.currentUrl !== nextUrl) {
+      URL.revokeObjectURL(this.currentUrl);
+    }
+    this.currentUrl = nextUrl;
+    this.audio.src = nextUrl;
+    this.audio.load();
+    this.setPlaybackRate(this.playbackRate);
+
+    if (autoPlay) {
+      return this.play();
+    }
+    return Promise.resolve();
+  }
+
   async loadBlob(blob: Blob, autoPlay: boolean): Promise<void> {
     if (this.currentUrl) {
       URL.revokeObjectURL(this.currentUrl);
@@ -467,12 +516,14 @@ export class GrooveAudioEngine {
       album: string;
       artwork: string;
       isPlaying: boolean;
+      keepWakeLock?: boolean;
       playbackSpeed: number;
       durationMs: number;
       positionMs: number;
     }) => Promise<void>;
     updatePosition?: (opts: {
       isPlaying: boolean;
+      keepWakeLock?: boolean;
       playbackSpeed: number;
       durationMs: number;
       positionMs: number;
@@ -490,12 +541,14 @@ export class GrooveAudioEngine {
                 album: string;
                 artwork: string;
                 isPlaying: boolean;
+                keepWakeLock?: boolean;
                 playbackSpeed: number;
                 durationMs: number;
                 positionMs: number;
               }) => Promise<void>;
               updatePosition?: (opts: {
                 isPlaying: boolean;
+                keepWakeLock?: boolean;
                 playbackSpeed: number;
                 durationMs: number;
                 positionMs: number;
@@ -620,6 +673,7 @@ export class GrooveAudioEngine {
           album: track.album,
           artwork: track.coverArt ?? '',
           isPlaying,
+          keepWakeLock: this.keepPlaybackWakeLock,
           playbackSpeed: this.playbackRate,
           durationMs: Math.max(0, Math.round(safeDuration * 1000)),
           positionMs: Math.max(0, Math.round(safePos * 1000)),
@@ -629,6 +683,7 @@ export class GrooveAudioEngine {
       void nativePlugin
         .updatePosition({
           isPlaying,
+          keepWakeLock: this.keepPlaybackWakeLock,
           playbackSpeed: this.playbackRate,
           durationMs: Math.max(0, Math.round(safeDuration * 1000)),
           positionMs: Math.max(0, Math.round(safePos * 1000)),
@@ -683,6 +738,7 @@ export class GrooveAudioEngine {
       void nativePlugin
         .updatePosition({
           isPlaying,
+          keepWakeLock: this.keepPlaybackWakeLock,
           playbackSpeed: this.playbackRate,
           durationMs: Math.max(0, Math.round(resolvedDuration * 1000)),
           positionMs: Math.max(0, Math.round(safePos * 1000)),
@@ -696,6 +752,7 @@ export class GrooveAudioEngine {
           album: this.lastSyncedTrack.album,
           artwork: this.lastSyncedTrack.coverArt ?? '',
           isPlaying,
+          keepWakeLock: this.keepPlaybackWakeLock,
           playbackSpeed: this.playbackRate,
           durationMs: Math.max(0, Math.round(resolvedDuration * 1000)),
           positionMs: Math.max(0, Math.round(safePos * 1000)),
@@ -719,6 +776,7 @@ export class GrooveAudioEngine {
 
   dispose(): void {
     this.cancelPendingSuspend();
+    this.clearPreloadedNext();
     if (this.currentUrl) URL.revokeObjectURL(this.currentUrl);
     if (this.ctx) {
       void this.ctx.close();
